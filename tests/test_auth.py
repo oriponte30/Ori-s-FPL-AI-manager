@@ -82,3 +82,68 @@ def test_password_hash_is_salted_and_not_reversible():
     assert auth._verify_password("samepassword", h1, s1)
     assert not auth._verify_password("wrongpassword", h1, s1)
     assert "samepassword" not in h1 and "samepassword" not in s1
+
+
+# ------------------------------------------------------------------ password recovery
+def test_recovery_code_resets_password_and_is_single_use():
+    u = auth.create_user("lost@example.com", "oldpassword")
+    code = auth.generate_recovery_code(u.id)
+    assert len(code.replace("-", "")) == 16 and code.count("-") == 3
+    new_code = auth.reset_password_with_code("LOST@example.com", code.lower().replace("-", " "), "freshpassword1")
+    assert auth.authenticate("lost@example.com", "freshpassword1").id == u.id
+    with pytest.raises(auth.AuthError, match="Incorrect"):
+        auth.authenticate("lost@example.com", "oldpassword")
+    assert new_code != code
+    with pytest.raises(auth.AuthError, match="recovery code"):          # the used code is dead
+        auth.reset_password_with_code("lost@example.com", code, "anotherpass1")
+    auth.reset_password_with_code("lost@example.com", new_code, "anotherpass1")   # the new one works
+
+
+def test_recovery_failures_share_one_generic_error():
+    u = auth.create_user("a@b.com", "correcthorse")
+    code = auth.generate_recovery_code(u.id)
+    for email, c in (("a@b.com", "AAAA-AAAA-AAAA-AAAA"), ("nobody@b.com", code), ("a@b.com", "")):
+        with pytest.raises(auth.AuthError, match="Incorrect email or recovery code"):
+            auth.reset_password_with_code(email, c, "newpassword1")
+    nocode = auth.create_user("n@b.com", "correcthorse")               # an account that never got a code
+    with pytest.raises(auth.AuthError, match="Incorrect email or recovery code"):
+        auth.reset_password_with_code(nocode.email, code, "newpassword1")
+
+
+def test_recovery_rejects_weak_new_password_without_burning_the_code():
+    u = auth.create_user("w@b.com", "correcthorse")
+    code = auth.generate_recovery_code(u.id)
+    with pytest.raises(auth.AuthError, match="at least"):
+        auth.reset_password_with_code("w@b.com", code, "short")
+    auth.reset_password_with_code("w@b.com", code, "longenough1")      # same code still valid
+
+
+def test_regenerating_the_code_invalidates_the_old_one():
+    u = auth.create_user("r@b.com", "correcthorse")
+    assert not auth.has_recovery_code(u.id)
+    old = auth.generate_recovery_code(u.id)
+    assert auth.has_recovery_code(u.id)
+    auth.generate_recovery_code(u.id)
+    with pytest.raises(auth.AuthError):
+        auth.reset_password_with_code("r@b.com", old, "newpassword1")
+
+
+def test_verify_password():
+    u = auth.create_user("v@b.com", "correcthorse")
+    auth.verify_password(u.id, "correcthorse")
+    with pytest.raises(auth.AuthError, match="Incorrect password"):
+        auth.verify_password(u.id, "nope")
+
+
+def test_old_database_without_recovery_columns_is_upgraded():
+    import os, sqlite3
+    path = tempfile.mktemp(suffix=".db")
+    c = sqlite3.connect(path)                                            # the schema the first release created
+    c.execute("CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT UNIQUE NOT NULL, "
+              "password_hash TEXT NOT NULL, salt TEXT NOT NULL, team_id TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
+    c.commit()
+    c.close()
+    auth.reset_db_for_tests(path)                                        # runs init_db -> migration
+    auth.init_db()                                                       # and is safe to run again
+    u = auth.create_user("old@b.com", "correcthorse")
+    assert auth.reset_password_with_code(u.email, auth.generate_recovery_code(u.id), "newpassword1")
