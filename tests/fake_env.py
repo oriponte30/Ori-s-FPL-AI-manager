@@ -17,6 +17,13 @@ try:
 except auth.AuthError:
     TEST_USER = auth.get_user_by_email(TEST_EMAIL)
 
+# a second account with no FPL team linked, for the "build a squad from scratch" flow
+NOTEAM_EMAIL, NOTEAM_PASSWORD = "noteam@example.com", "testpass123"
+try:
+    NOTEAM_USER = auth.create_user(NOTEAM_EMAIL, NOTEAM_PASSWORD, None)
+except auth.AuthError:
+    NOTEAM_USER = auth.get_user_by_email(NOTEAM_EMAIL)
+
 
 def _summary(pid):
     r = W.players.set_index("id").loc[pid]
