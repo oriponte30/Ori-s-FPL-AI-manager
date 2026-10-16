@@ -1,0 +1,7 @@
+# Local account database (email + password hashes, linked team IDs). Never ship this with real user data.
+fpl_auth.db
+
+__pycache__/
+*.pyc
+.pytest_cache/
+.streamlit/secrets.toml

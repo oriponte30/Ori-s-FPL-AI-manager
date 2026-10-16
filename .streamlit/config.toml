@@ -1,0 +1,15 @@
+[theme]
+base = "light"
+primaryColor = "#e74c3c"
+textColor = "#1b2733"
+
+[server]
+headless = true
+enableXsrfProtection = true
+fileWatcherType = "none"
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"

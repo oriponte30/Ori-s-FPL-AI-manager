@@ -1,0 +1,119 @@
+"""All CSS lives here. Hooks use Streamlit's `st-key-<key>` classes (stable), not fragile DOM-structure chains."""
+
+SILHOUETTE = ("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'>"
+              "<circle cx='50' cy='38' r='17' fill='%23b8c2cf'/><path d='M14 100c2-26 18-38 36-38s34 12 36 38z' "
+              "fill='%23b8c2cf'/></svg>")
+
+APP_CSS = f"""
+<style>
+/* ---------- page ---------- */
+.stApp {{ background: linear-gradient(135deg, #ff9a9e 0%, #fecfef 30%, #ffffff 60%, #a1c4fd 100%) !important; background-attachment: fixed !important; }}
+[data-testid="stHeader"] {{ background: transparent; }}
+.block-container {{ padding-top: 2.6rem; padding-bottom: 3rem; max-width: 1400px; }}
+.top-card, .pcard, .dark-card, .rating, .transfer-row, .legend, .empty-slot, .warn-bar, .bench-title {{ font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }}
+.stApp h1, .stApp h2, .stApp h3, .stApp h4 {{ color: #1b2733; }}
+[data-testid="stSidebar"] {{ background: rgba(255,255,255,0.78); backdrop-filter: blur(6px); }}
+
+/* ---------- navigation (segmented control) ---------- */
+.st-key-nav button[aria-checked="true"], .st-key-nav button[aria-pressed="true"], .st-key-nav button[data-selected="true"] {{ background: #e74c3c !important; border-color: #e74c3c !important; }}
+.st-key-nav button[aria-checked="true"] p, .st-key-nav button[aria-pressed="true"] p, .st-key-nav button[data-selected="true"] p {{ color: #fff !important; }}
+.st-key-nav button p, .st-key-nav label p {{ font-size: 17px; font-weight: 800; }}
+.st-key-nav button {{ padding: 8px 18px; }}
+.st-key-nav [data-testid="stElementContainer"] {{ margin-bottom: 6px; }}
+
+/* ---------- header ---------- */
+.top-card {{ background: rgba(255,255,255,0.92); padding: 18px 28px; border-radius: 20px; border: 3px solid #e3e8ee; box-shadow: 0 10px 25px rgba(0,0,0,0.12); display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; flex-wrap: wrap; gap: 10px; }}
+.top-card h1 {{ font-size: 2.2rem; color: #e74c3c; font-weight: 900; margin: 0; padding: 0; line-height: 1.15; }}
+.top-card .sub {{ color: #5d6d7e; font-size: 14px; margin-top: 2px; }}
+.top-card .stats {{ text-align: right; }}
+.top-card .stats .l1 {{ font-size: 1.15rem; color: #2c3e50; font-weight: 800; }}
+.top-card .stats .l2 {{ font-size: 1.1rem; color: #27ae60; font-weight: 800; }}
+.chip {{ display: inline-block; background: #eef2f7; color: #2c3e50; border-radius: 999px; padding: 2px 10px; font-size: 13px; font-weight: 700; margin-left: 6px; }}
+.chip.red {{ background: #fdecea; color: #c0392b; }} .chip.green {{ background: #e8f8ef; color: #1e8449; }} .chip.gold {{ background: #fff4d6; color: #9a6b00; }}
+.warn-bar {{ background: rgba(231,76,60,.92); padding: 12px; border-radius: 10px; color: #fff; font-weight: 700; text-align: center; margin-bottom: 14px; }}
+
+/* ---------- rating ---------- */
+.rating {{ background: rgba(255,255,255,.9); border-radius: 16px; padding: 14px 20px; border: 2px solid #e3e8ee; margin-bottom: 14px; }}
+.rating .num {{ font-size: 34px; font-weight: 900; color: #27ae60; line-height: 1; }}
+.rating .bar {{ height: 12px; border-radius: 8px; background: #e6ebf1; overflow: hidden; margin: 8px 0 4px; }}
+.rating .bar > div {{ height: 100%; background: linear-gradient(90deg, #e74c3c, #f1c40f, #27ae60); }}
+.rating .cap {{ color: #5d6d7e; font-size: 13px; }}
+
+/* ---------- pitch ---------- */
+.st-key-pitch {{ background-color: #3b823e; background-image: repeating-linear-gradient(0deg, transparent, transparent 9%, rgba(0,0,0,0.07) 9%, rgba(0,0,0,0.07) 18%); border: 4px solid #fff; border-radius: 12px; padding: 34px 8px 14px; position: relative; overflow: hidden; box-shadow: 0 14px 28px rgba(0,0,0,.4); margin-bottom: 20px; gap: .6rem; }}
+.st-key-pitch > div {{ position: relative; z-index: 2; }}
+.st-key-pitch [data-testid="stElementContainer"]:has(.pitch-lines) {{ position: absolute !important; inset: 0; z-index: 1 !important; pointer-events: none; height: 100% !important; }}
+.pitch-lines div {{ position: absolute; border: 4px solid rgba(255,255,255,.85); pointer-events: none; }}
+.pl-half {{ top: 0; left: 0; right: 0; height: 0; border-width: 4px 0 0 0 !important; }}
+.pl-circle {{ top: -70px; left: calc(50% - 70px); width: 140px; height: 140px; border-radius: 50%; }}
+.pl-box {{ bottom: 0; left: 20%; right: 20%; height: 30%; border-bottom: none !important; }}
+.pl-goal {{ bottom: 0; left: 35%; right: 35%; height: 11%; border-bottom: none !important; }}
+.st-key-pitch [data-testid="stHorizontalBlock"] {{ align-items: stretch; justify-content: center; }}
+
+/* ---------- bench ---------- */
+.st-key-bench {{ background: rgba(15,20,25,.93); border: 2px dashed #00ff85; border-radius: 15px; padding: 14px 10px 12px; box-shadow: 0 10px 30px rgba(0,0,0,.45); margin-bottom: 20px; }}
+.bench-title {{ color: #fff; text-align: center; margin: 0 0 6px; font-size: 1.2rem; font-weight: 900; letter-spacing: 2px; }}
+
+/* ---------- click-through cards: the real Streamlit button is stretched invisibly over the card ---------- */
+[class*="st-key-card_"] {{ position: relative; gap: 0 !important; }}
+[class*="st-key-cbtn_"] {{ position: absolute !important; inset: 0; z-index: 5; margin: 0 !important; width: 100% !important; height: 100% !important; }}
+[class*="st-key-cbtn_"] > div, [class*="st-key-cbtn_"] [data-testid="stButton"] {{ width: 100% !important; height: 100% !important; }}
+[class*="st-key-cbtn_"] :is(div, span) {{ width: 100% !important; height: 100% !important; }}   /* the help-tooltip wrappers sit between the container and the button and would otherwise cap it at one text line */
+[class*="st-key-card_"] [data-testid="stMarkdown"], [class*="st-key-card_"] [data-testid="stMarkdownContainer"] {{ margin-bottom: 0 !important; }}   /* so the card's box is as tall as the card itself and the overlay covers all of it */
+[class*="st-key-cbtn_"] button {{ width: 100% !important; height: 100% !important; min-height: 0 !important; opacity: 0; cursor: pointer; padding: 0 !important; }}
+[class*="st-key-card_"]:hover .pcard {{ border-color: #00ff85; background: rgba(0,255,133,.16); transform: translateY(-2px) scale(1.02); }}
+
+.pcard {{ pointer-events: none; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding: 6px 4px 7px; border-radius: 12px; border: 2px solid transparent; transition: all .15s ease; width: 100%; box-sizing: border-box; position: relative; }}
+.pcard.dark {{ background: rgba(20,25,30,.95); border: 1px solid #444; }}
+.pcard.out {{ opacity: .38; filter: grayscale(.6); }}
+.pcard.target {{ border-color: #f1c40f; background: rgba(241,196,15,.18); }}
+.pcard.source {{ border-color: #00ff85; background: rgba(0,255,133,.28); }}
+.pimg {{ position: relative; width: 62px; height: 66px; display: flex; align-items: flex-end; justify-content: center; }}
+.pimg img.shirt {{ width: 60px; height: auto; display: block; margin: 0 auto; }}
+.face {{ position: relative; width: 66px; height: 66px; border-radius: 50%; background-color: #e6ebf1; background-image: var(--faces, none), url("{SILHOUETTE}"); background-position: var(--fpos, center), center; background-size: var(--fsize, auto), 80%; background-repeat: no-repeat; overflow: hidden; border: 2px solid #fff; box-sizing: border-box; flex: none; }}
+.face.big {{ width: 92px; height: 92px; border-color: #00ff85; }}
+.badge {{ position: absolute; top: -4px; right: -8px; min-width: 20px; height: 20px; border-radius: 50%; background: #111; color: #fff; font-size: 11px; font-weight: 900; display: flex; align-items: center; justify-content: center; border: 2px solid #00ff85; padding: 0 2px; box-sizing: border-box; }}
+.badge.v {{ border-color: #bbb; }}
+.pstate {{ position: absolute; top: -4px; left: -8px; font-size: 14px; }}
+.pname {{ background: rgba(0,0,0,.86); color: #fff !important; font-size: 13px; font-weight: 900; padding: 2px 8px; border-radius: 6px; margin-top: 4px; border: 1px solid #555; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; box-sizing: border-box; }}
+.pstat {{ background: rgba(0,0,0,.86); color: #00ff85 !important; font-size: 12px; font-weight: 700; padding: 2px 6px; border-radius: 6px; margin-top: 3px; border: 1px solid #00ff85; text-align: center; line-height: 1.25; max-width: 100%; box-sizing: border-box; }}
+.popp {{ font-size: 11px; font-weight: 800; padding: 1px 7px; border-radius: 6px; margin-top: 3px; color: #111 !important; max-width: 100%; text-align: center; line-height: 1.2; box-sizing: border-box; }}
+.popp.f1, .popp.f2 {{ background: #00e676; }} .popp.f3 {{ background: #e0e0e0; }} .popp.f4 {{ background: #ff7043; color: #fff !important; }} .popp.f5 {{ background: #c62828; color: #fff !important; }} .popp.f0 {{ background: #90a4ae; }}
+.pmeta {{ color: #b8c2cf !important; font-size: 11px; margin-top: 2px; }}
+.slot-tag {{ background: #00ff85; color: #111 !important; font-size: 11px; font-weight: 900; padding: 1px 8px; border-radius: 6px; margin-bottom: 3px; }}
+.empty-slot {{ border: 2px dashed #00ff85; background: rgba(0,0,0,.45); border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 132px; pointer-events: none; width: 100%; box-sizing: border-box; }}
+.empty-slot span {{ color: #fff !important; font-weight: 800; }}
+
+/* ---------- dark info cards ---------- */
+.dark-card {{ background: rgba(15,20,25,.95); border: 2px solid #00ff85; border-radius: 15px; padding: 20px 24px; box-shadow: 0 10px 40px rgba(0,0,0,.5); margin-bottom: 18px; }}
+.dark-card, .dark-card * {{ color: #fff; }}
+.dark-card h1 {{ margin: 0; font-size: 28px; color: #fff; }} .dark-card h3 {{ margin: 0 0 8px; color: #fff; }}
+.dark-card .accent {{ color: #00ff85 !important; }}
+.dark-card hr {{ margin: 6px 0; border-color: #3a444f; }}
+.bd-row {{ display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 3px 0; }}
+.bd-row .nm {{ width: 108px; color: #cfd8e3 !important; }} .bd-row .val {{ width: 46px; text-align: right; font-weight: 800; }}
+.bd-row .bar {{ flex: 1; height: 8px; background: #26303a; border-radius: 6px; overflow: hidden; }} .bd-row .bar > div {{ height: 100%; background: #00ff85; }} .bd-row .bar > div.neg {{ background: #ff7043; }}
+.transfer-row {{ display: flex; align-items: center; gap: 10px; background: rgba(15,20,25,.9); padding: 8px 12px; border-radius: 10px; border: 1px solid #444; color: #fff; min-height: 56px; flex-wrap: wrap; }}
+.transfer-row * {{ color: #fff; }}
+.transfer-row .delta {{ flex-basis: 100%; margin-left: 50px; font-weight: 800; font-size: 13px; color: #00ff85 !important; }}
+.transfer-row .face {{ width: 40px; height: 40px; border-width: 1px; }}
+.legend {{ color: #5d6d7e; font-size: 13px; margin: 2px 0 10px; }}
+
+/* ---------- small screens ---------- */
+@media (max-width: 700px) {{
+  .block-container {{ padding-left: .6rem; padding-right: .6rem; }}
+  .top-card {{ padding: 12px 14px; }} .top-card h1 {{ font-size: 1.5rem; }} .top-card .stats {{ text-align: left; }}
+  .st-key-pitch, .st-key-bench {{ padding-left: 2px; padding-right: 2px; }}
+  .st-key-pitch [data-testid="stHorizontalBlock"], .st-key-bench [data-testid="stHorizontalBlock"] {{ flex-wrap: nowrap !important; gap: 2px !important; }}
+  .st-key-pitch [data-testid="stColumn"], .st-key-bench [data-testid="stColumn"] {{ min-width: 0 !important; width: auto !important; flex: 1 1 0 !important; }}
+  .pimg {{ width: 40px; height: 44px; }} .pimg img.shirt {{ width: 40px; }} .face {{ width: 46px; height: 46px; }}
+  .pname {{ font-size: 10px; padding: 1px 4px; }} .pstat {{ font-size: 9.5px; padding: 1px 3px; }} .popp {{ font-size: 9px; padding: 1px 3px; }}
+  .badge {{ min-width: 16px; height: 16px; font-size: 9px; right: -4px; }}
+  .st-key-nav button p, .st-key-nav label p {{ font-size: 14px; }} .st-key-nav button {{ padding: 6px 10px; }}
+  .empty-slot {{ min-height: 96px; }}
+}}
+</style>
+"""
+
+PITCH_LINES = ("<div class='pitch-lines'><div class='pl-half'></div><div class='pl-circle'></div>"
+               "<div class='pl-box'></div><div class='pl-goal'></div></div>")

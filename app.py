@@ -1,0 +1,162 @@
+"""
+Ori's Elite AI FPL Manager  -  v3
+
+Run with:   streamlit run app.py
+
+Optional:   put your cleaned_players*.csv season files next to this file (or in ./data). Name them with the
+            season year (e.g. cleaned_players_2024-25.csv) so the newest season counts most.
+
+Layout
+  core/   framework-free logic: API client, xP model, optimiser, squad rules (unit-tested)
+  ui/     Streamlit layer: styles, cards, pages, callbacks
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+import streamlit as st
+
+st.set_page_config(page_title="Ori's Elite AI FPL Manager", layout="wide", page_icon="⚽")
+
+from core import api  # noqa: E402
+from core import config as C  # noqa: E402
+from core.model import safe_xp  # noqa: E402
+from core.squad import Squad  # noqa: E402
+from core import auth as auth_core  # noqa: E402
+from ui import actions, data, pages  # noqa: E402
+from ui.auth_pages import account_panel, auth_gate  # noqa: E402
+from ui.components import header  # noqa: E402
+from ui.styles import APP_CSS  # noqa: E402
+
+
+def deadline_text(out) -> str:
+    d = out.deadline
+    if d is None or str(d) == "NaT":
+        return ""
+    try:
+        from zoneinfo import ZoneInfo
+        tz = ZoneInfo(getattr(st.context, "timezone", None) or "UTC")
+    except Exception:
+        tz = timezone.utc
+    local = d.astimezone(tz)
+    secs = (d - datetime.now(timezone.utc)).total_seconds()
+    left = ""
+    if secs > 0:
+        days, rem = divmod(int(secs), 86400)
+        left = f" · in {days}d {rem // 3600}h" if days else f" · in {rem // 3600}h {(rem % 3600) // 60}m"
+    else:
+        left = " · deadline passed"
+    return f"Deadline {local:%a %d %b, %H:%M}{left}"
+
+
+def sidebar(out, players):
+    ss = st.session_state
+    with st.sidebar:
+        st.header("⚙️ Team settings")
+        account_panel()
+        if ss.sync_error:
+            st.error(ss.sync_error)
+        sq = ss.squad
+        st.number_input("Free transfers left", 0, C.MAX_FREE_TRANSFERS, key="ft_input",
+                        help="Estimated from your transfer history; check the FPL site and correct it if needed.")
+        if sq is not None:
+            st.caption(f"Estimate: {sq.free_left} free" + (f" ({sq.already_made} already made this week)" if sq.already_made else ""))
+        ss.horizon = min(ss.horizon, out.horizon)
+        st.slider("Planning horizon (gameweeks)", 1, out.horizon, key="horizon",
+                  help="How many upcoming gameweeks the AI plans over. 1 = this week only; 3 balances this week and the next few.")
+        st.number_input("Minimum squad value (£m)", 80.0, 120.0, step=0.5, key="min_value",
+                        help="Stops the AI from hoarding money in the bank.")
+        with st.expander("Advanced model settings"):
+            st.slider("Recent-form emphasis (half-life, GWs)", 2.0, 20.0, step=1.0, key="half_life",
+                      help="A match this many gameweeks ago counts half as much as the latest one. "
+                           "Lower = recent form matters more; higher = more season-long.")
+        c1, c2 = st.columns(2)
+        with c1:
+            st.button("↩️ Reset", on_click=actions.reset_squad, width="stretch", disabled=sq is None,
+                      help="Undo all changes and go back to your real squad.")
+        with c2:
+            st.button("♻️ Refresh", on_click=actions.refresh_data, width="stretch",
+                      help="Re-download the latest FPL data.")
+        f = out.flags
+        bits = [f"Model built {datetime.fromtimestamp(out.built_at):%H:%M}",
+                f"{f['n_live_gws']} gameweeks of form data"]
+        if f["hist_matched"]:
+            bits.append(f"past-season priors for {f['hist_matched']} players")
+        st.caption(" · ".join(bits))
+
+
+def main():
+    st.markdown(APP_CSS, unsafe_allow_html=True)
+    auth_core.init_db()
+    actions.init_state()
+    ss = st.session_state
+    if not auth_gate():                              # shows the login/signup screen until someone is signed in
+        return
+
+    try:
+        with st.spinner("Loading Premier League data…"):
+            out = data.get_model()
+    except api.ApiError as e:
+        st.error(f"Couldn't load the Premier League data: {e}")
+        st.button("Try again", on_click=data.clear_model)
+        return
+    players = out.df
+
+    if ss.squad is None and ss.loaded_id is None and ss.team_id_input:
+        actions.sync_team()                         # first visit this session: load the account's linked team
+    if ss.flash:
+        msg, icon = ss.flash
+        ss.flash = None
+        st.toast(msg, icon=icon)
+
+    sidebar(out, players)
+    out = data.get_model()                          # the model may have been rebuilt by the sidebar settings
+    players = out.df
+    ss.score = dict(zip(players.index, safe_xp(players, 0)))      # reliability-adjusted: lineup & captain agree with the optimiser
+    sq: Squad | None = ss.squad
+    if sq is not None:
+        sq.attach(players)
+        ss.squad = sq
+
+    if out.stale:
+        st.warning("⚠️ The FPL servers can't be reached, so you're seeing saved data. Use ♻️ Refresh to retry.")
+    if sq is not None:
+        header(out.next_gw, deadline_text(out), sq, players, sq.hit_cost(ss.ft_input), ss.ft_input)
+
+    # ---- overlays: player profile, transfer market --------------------------------------------------------
+    if ss.selected is not None and ss.selected in players.index:
+        pages.profile_page(ss.selected, out, players)
+        return
+    if ss.view == "market" and sq is not None:
+        pages.market_page(out, players)
+        return
+
+    # ---- main pages (only the active one renders, so every click is fast) ------------------------------
+    labels = [actions.PAGE_DB, actions.PAGE_SLEEP]
+    if sq is not None:
+        labels = [actions.PAGE_SQUAD, actions.PAGE_LAB] + labels
+    else:
+        st.info("👈 Add your FPL Team ID in the account panel in the sidebar to load your squad. "
+                "You can browse players meanwhile.")
+    if ss.page not in labels:
+        ss.page = labels[0]
+    with st.container(key="nav"):
+        try:
+            st.segmented_control("Page", labels, key="page", label_visibility="collapsed", width="stretch")
+        except (AttributeError, TypeError):             # older Streamlit
+            st.radio("Page", labels, horizontal=True, key="page", label_visibility="collapsed")
+    if ss.page not in labels:                           # segmented control can be deselected
+        ss.page = labels[0]
+
+    page = ss.page
+    if page == actions.PAGE_SQUAD:
+        pages.squad_page(out, players, ss.horizon)
+    elif page == actions.PAGE_LAB:
+        pages.lab_page(out, players)
+    elif page == actions.PAGE_DB:
+        pages.db_page(out, players)
+    else:
+        pages.sleepers_page(out, players)
+
+
+main()

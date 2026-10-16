@@ -1,0 +1,261 @@
+"""Button callbacks and session state. Callbacks run *before* the script reruns, so every click costs one rerun."""
+from __future__ import annotations
+
+import streamlit as st
+
+from core import api, auth, team
+from core.history import norm_name as norm
+from core.lineup import best_lineup
+from core import config as C
+from core.squad import Squad
+
+from . import data
+
+PAGE_SQUAD, PAGE_LAB, PAGE_DB, PAGE_SLEEP = "👕 My Squad", "🧪 AI Lab", "📖 Players", "💎 Sleepers"
+
+DEFAULTS = dict(
+    squad=None, score={}, page=PAGE_SQUAD, view=None, market_pos=None, selected=None, mode=None, swap_src=None,
+    ai_plan=None, flash=None, sync_error=None, loaded_id=None, team_id_input=C.DEFAULT_TEAM_ID, ft_input=1,
+    horizon=C.DEFAULT_HORIZON, half_life=C.DEFAULT_HALF_LIFE, min_value=96.0, db_limit=24, run_counter=0,
+    gate_enabled=True, gate_horizon=C.GATE_HORIZON, gate_min_gain=C.GATE_MIN_GAIN, gate_flex=C.GATE_FLEX_BASE,
+    user=None, auth_error=None,
+)
+
+
+def init_state():
+    ss = st.session_state
+    for k, v in DEFAULTS.items():
+        if k not in ss:
+            ss[k] = v if not isinstance(v, (dict, list)) else type(v)(v)
+    qp = st.query_params.get("team")
+    if qp and "team_from_url" not in ss:
+        ss.team_from_url = True
+        if str(qp).strip().isdigit():
+            ss.team_id_input = str(qp).strip()
+
+
+def set_approvals(keys, value: bool):
+    """Tick or untick every transfer-approval checkbox at once (callback, so it runs before the page redraws)."""
+    for k in keys:
+        st.session_state[k] = bool(value)
+
+
+# ---- accounts ------------------------------------------------------------------------------------------
+def sign_up(email: str, password: str, team_id: str):
+    ss = st.session_state
+    try:
+        user = auth.create_user(email, password, team_id)
+    except auth.AuthError as e:
+        ss.auth_error = ("signup", str(e))
+        return
+    ss.user, ss.auth_error = user, None
+    ss.team_id_input = user.team_id or ""           # no demo team for a brand-new account with no team linked
+    ss.loaded_id = None                             # let the app's first-load sync pick it up
+    flash(f"Welcome! Account created for {user.email}.")
+    st.rerun()                                      # the login screen already started rendering this run; jump
+                                                     # straight to the app instead of waiting for another click
+
+
+def log_in(email: str, password: str):
+    ss = st.session_state
+    try:
+        user = auth.authenticate(email, password)
+    except auth.AuthError as e:
+        ss.auth_error = ("login", str(e))
+        return
+    ss.user, ss.auth_error = user, None
+    ss.team_id_input = user.team_id or ""
+    ss.loaded_id = None
+    flash(f"Welcome back, {user.email}.")
+    st.rerun()
+
+
+def log_out():
+    ss = st.session_state
+    ss.user = None
+    ss.squad = ss.ai_plan = ss.selected = ss.view = ss.mode = ss.loaded_id = None
+    ss.team_id_input = C.DEFAULT_TEAM_ID
+    flash("Logged out.", "👋")
+    st.rerun()                                      # jump straight to the login screen instead of a half-torn-down app
+
+
+def update_linked_team():
+    ss = st.session_state
+    try:
+        team_id = auth.set_team_id(ss.user.id, ss.account_team_id)
+    except auth.AuthError as e:
+        ss.auth_error = ("account", str(e))
+        return
+    ss.user.team_id = team_id
+    ss.auth_error = None
+    if not team_id:
+        ss.squad = ss.ai_plan = ss.selected = ss.view = ss.mode = None
+        ss.team_id_input = ss.loaded_id = None
+        flash("Linked team removed.")
+        return
+    ss.team_id_input = team_id
+    ss.loaded_id = None
+    sync_team()
+    flash("Linked team updated.")
+
+
+def flash(msg: str, icon: str = "✅"):
+    st.session_state.flash = (msg, icon)
+
+
+def players():
+    return data.get_model().df
+
+
+# ---- team loading -------------------------------------------------------------------------------------
+def sync_team():
+    ss = st.session_state
+    tid = str(ss.team_id_input).strip()
+    ss.loaded_id = tid
+    if not tid.isdigit():
+        ss.sync_error = "Team ID must be a number (find it in the URL of your FPL 'Points' page)."
+        return
+    try:
+        out = data.get_model()
+        sq = Squad.from_team(team.load_user_team(tid, out.df, out.next_gw), out.next_gw)
+    except api.ApiError as e:
+        ss.sync_error = str(e)
+        return
+    except Exception as e:  # unexpected payloads
+        ss.sync_error = f"Could not load your team: {e}"
+        return
+    ss.squad, ss.sync_error = sq, None
+    ss.ft_input = int(sq.free_left)
+    ss.ai_plan = ss.selected = ss.view = ss.mode = None
+    ss.page = PAGE_SQUAD
+    st.query_params["team"] = tid
+    flash(f"Team {tid} loaded.")
+
+
+def refresh_data():
+    data.clear_model()
+    st.cache_data.clear()
+    flash("Fetching the latest FPL data…", "🔄")
+
+
+def reset_squad():
+    ss = st.session_state
+    if ss.squad is not None:
+        ss.squad.reset()
+    ss.ai_plan = ss.mode = ss.selected = ss.view = None
+    flash("Back to your real squad.", "↩️")
+
+
+# ---- navigation -------------------------------------------------------------------------------------
+def open_profile(pid: int):
+    st.session_state.selected = int(pid)
+
+
+def close_profile():
+    st.session_state.selected = None
+
+
+def open_market(pos: str):
+    ss = st.session_state
+    ss.view, ss.market_pos, ss.db_limit = "market", pos, 24
+
+
+def close_market():
+    st.session_state.view = None
+
+
+def on_card_click(ctx: str, pid: int):
+    ss = st.session_state
+    if ctx == "pitch" and ss.mode == "swap":
+        if pid == ss.swap_src:
+            ss.mode = None
+            return
+        ok, msg = ss.squad.swap(ss.swap_src, pid, ss.score)
+        if ok:
+            ss.mode = None
+            flash("Swapped.", "🔄")
+        else:
+            flash(msg, "❌")
+        return
+    ss.selected = int(pid)
+
+
+def on_slot_click(pos: str):
+    open_market(pos)
+
+
+# ---- squad actions ----------------------------------------------------------------------------------
+def start_swap(pid: int):
+    ss = st.session_state
+    ss.mode, ss.swap_src, ss.selected, ss.view, ss.page = "swap", int(pid), None, None, PAGE_SQUAD
+
+
+def cancel_swap():
+    st.session_state.mode = None
+
+
+def sell_player(pid: int):
+    ss = st.session_state
+    name = players().at[pid, "web_name"]
+    ok, msg = ss.squad.transfer_out(pid, ss.score)
+    ss.selected = None
+    ss.page, ss.view = PAGE_SQUAD, None
+    flash(f"{name} sold. Click ➕ on the pitch to pick a replacement." if ok else msg, "💸" if ok else "❌")
+
+
+def sign_player(pid: int):
+    ss = st.session_state
+    ok, msg = ss.squad.transfer_in(pid, ss.score)
+    if ok:
+        flash(f"{players().at[pid, 'web_name']} added to your squad.", "➕")
+        ss.selected = None
+        if not ss.squad.vacancies:
+            ss.view, ss.page = None, PAGE_SQUAD
+    else:
+        flash(msg, "❌")
+
+
+def replace_player(out_id: int, in_id: int):
+    ss = st.session_state
+    ok, msg = ss.squad.replace(out_id, in_id, ss.score)
+    if ok:
+        p = players()
+        flash(f"{p.at[out_id, 'web_name']} → {p.at[in_id, 'web_name']}", "🔁")
+        ss.selected, ss.view, ss.page = None, None, PAGE_SQUAD
+    else:
+        flash(msg, "❌")
+
+
+def make_captain(pid: int):
+    ok, msg = st.session_state.squad.set_captain(pid, st.session_state.score)
+    flash(msg if not ok else "Captain set.", "👑" if ok else "❌")
+
+
+def make_vice(pid: int):
+    ok, msg = st.session_state.squad.set_vice(pid, st.session_state.score)
+    flash(msg if not ok else "Vice-captain set.", "🎖️" if ok else "❌")
+
+
+# ---- AI lab -----------------------------------------------------------------------------------------
+def apply_plan(ids, info, bank, selling, chip):
+    ss = st.session_state
+    ss.squad.apply_plan(ids, info, bank, selling, chip)
+    ss.ai_plan = None
+    ss.page = PAGE_SQUAD
+    flash("Applied. Remember to make these moves on the FPL site before the deadline.", "✅")
+
+
+def discard_plan():
+    st.session_state.ai_plan = None
+
+
+def go_page(page: str):
+    st.session_state.page = page
+
+
+def auto_lineup():
+    ss = st.session_state
+    sq = ss.squad
+    if len(sq.ids) == C.SQUAD_SIZE and not sq.vacancies:
+        sq.info = best_lineup(sq.ids, players()["position"].to_dict(), ss.score)
+        flash("Best XI and captain picked.", "✨")
