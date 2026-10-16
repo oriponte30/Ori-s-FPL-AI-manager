@@ -24,7 +24,7 @@ from core.model import safe_xp  # noqa: E402
 from core.squad import Squad  # noqa: E402
 from core import auth as auth_core  # noqa: E402
 from ui import actions, data, pages  # noqa: E402
-from ui.auth_pages import account_panel, auth_gate  # noqa: E402
+from ui.auth_pages import account_panel, auth_gate, recovery_notice  # noqa: E402
 from ui.components import header, wide_button  # noqa: E402
 from ui.styles import APP_CSS  # noqa: E402
 
@@ -92,6 +92,7 @@ def main():
     ss = st.session_state
     if not auth_gate():                              # shows the login/signup screen until someone is signed in
         return
+    recovery_notice()                                # one-time recovery code, right after sign-up
 
     try:
         with st.spinner("Loading Premier League data…"):
