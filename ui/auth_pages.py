@@ -23,11 +23,13 @@ def auth_gate() -> bool:
     _, col, _ = st.columns([1, 1.3, 1])
     with col:
         with st.container(border=True):
-            tabs = st.tabs(["Log in", "Sign up"])
+            tabs = st.tabs(["Log in", "Sign up", "Forgot password"])
             with tabs[0]:
                 _login_form()
             with tabs[1]:
                 _signup_form()
+            with tabs[2]:
+                _forgot_form()
     return False
 
 
@@ -63,6 +65,42 @@ def _signup_form():
         st.error(ss.auth_error[1])
 
 
+def _forgot_form():
+    ss = st.session_state
+    st.caption("Enter the email you signed up with and the recovery code you were shown (and told to save) when "
+               "you created the account.")
+    with st.form("forgot_form"):
+        email = st.text_input("Email", key="forgot_email")
+        code = st.text_input("Recovery code", key="forgot_code", placeholder="XXXX-XXXX-XXXX-XXXX")
+        pw = st.text_input("New password", type="password", key="forgot_password",
+                           help=f"At least {auth.MIN_PASSWORD} characters.")
+        pw2 = st.text_input("Confirm new password", type="password", key="forgot_password2")
+        submitted = st.form_submit_button("Reset password", type="primary", width="stretch")
+    if submitted:
+        actions.reset_password(email, code, pw, pw2)
+    if ss.auth_error and ss.auth_error[0] == "forgot":
+        st.error(ss.auth_error[1])
+    elif ss.reset_result:
+        st.success("Password changed — you can log in now. Your old recovery code no longer works; "
+                   "here is the new one. **Save it somewhere safe.**")
+        st.code(ss.reset_result, language=None)
+    st.caption("No code? Ask whoever runs this site to reset it for you.")
+
+
+def recovery_notice():
+    """One-time banner with the recovery code. Shown after sign-up (or after generating a new one); the code is
+    never stored in plain text, so this is the only time it can be seen."""
+    ss = st.session_state
+    if not ss.recovery_notice:
+        return
+    with st.container(border=True):
+        st.markdown("#### 🔑 Your recovery code")
+        st.write("If you ever forget your password, this code is the **only** way to get back in. "
+                 "It is shown **once** — write it down or save it in a password manager now.")
+        st.code(ss.recovery_notice, language=None)
+        wide_button("✅ I've saved it", on_click=actions.dismiss_recovery_notice, type="primary")
+
+
 def account_panel():
     """Sidebar block for a signed-in user: who they are, their linked team, log out."""
     ss = st.session_state
@@ -75,4 +113,24 @@ def account_panel():
         with c2:
             wide_button("🚪 Log out", on_click=actions.log_out)
         if ss.auth_error and ss.auth_error[0] == "account":
+            st.error(ss.auth_error[1])
+    with st.expander("🔐 Password & recovery", expanded=False):
+        with st.form("change_password_form", clear_on_submit=True):
+            cur = st.text_input("Current password", type="password", key="cp_current")
+            new = st.text_input("New password", type="password", key="cp_new")
+            new2 = st.text_input("Confirm new password", type="password", key="cp_new2")
+            if st.form_submit_button("Change password", width="stretch"):
+                actions.change_password(cur, new, new2)
+        if ss.auth_error and ss.auth_error[0] == "security":
+            st.error(ss.auth_error[1])
+        st.caption("Recovery code: " + ("set." if auth.has_recovery_code(ss.user.id) else "**not set yet.**")
+                   + " Generating a new one replaces the old one.")
+        wide_button("🔑 Generate new recovery code", on_click=actions.new_recovery_code)
+    with st.expander("🗑️ Delete account", expanded=False):
+        st.caption("Permanently removes your account and linked team. This can't be undone.")
+        with st.form("delete_account_form"):
+            pw = st.text_input("Confirm with your password", type="password", key="del_password")
+            if st.form_submit_button("Delete my account", width="stretch"):
+                actions.delete_account(pw)
+        if ss.auth_error and ss.auth_error[0] == "delete":
             st.error(ss.auth_error[1])
