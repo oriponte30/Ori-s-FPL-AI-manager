@@ -438,3 +438,100 @@ def test_full_manual_draft_resets_transfer_baseline(at_no_team):
     assert len(sq.ids) == 15 and not sq.vacancies
     assert sq.baseline_ids == sq.ids
     assert sq.transfers_made() == 0                       # a hand-built draft isn't counted as 15 real transfers
+
+
+# ------------------------------------------------------------------ recovery code, change password, delete account
+def _sign_up(t, email, password="brandnewpass1"):
+    t.text_input(key="signup_email").input(email)
+    t.text_input(key="signup_password").input(password)
+    t.text_input(key="signup_password2").input(password)
+    [b for b in t.button if b.key == "FormSubmitter:signup_form-Create account"][0].click()
+    t.run()
+    assert not t.exception, t.exception
+
+
+def _submit(t, form, label):
+    [b for b in t.button if b.key == f"FormSubmitter:{form}-{label}"][0].click()
+    t.run()
+    assert not t.exception, t.exception
+
+
+def test_signup_shows_one_time_recovery_code_then_dismisses(at_signed_out):
+    t = at_signed_out
+    _sign_up(t, "codefan@example.com")
+    code = t.session_state["recovery_notice"]
+    assert code and len(code.replace("-", "")) == 16
+    assert any(code in c.value for c in t.code)                      # actually displayed on the page
+    click(t, "I've saved it")
+    assert t.session_state["recovery_notice"] is None
+    assert not any(code in c.value for c in t.code)                  # and gone: it can't be shown again
+
+
+def test_forgot_password_flow_resets_and_issues_new_code(at_signed_out):
+    t = at_signed_out
+    _sign_up(t, "forgetful@example.com", "originalpass1")
+    code = t.session_state["recovery_notice"]
+    click(t, "🚪 Log out")
+    t.text_input(key="forgot_email").input("forgetful@example.com")
+    t.text_input(key="forgot_code").input(code)
+    t.text_input(key="forgot_password").input("replacement99")
+    t.text_input(key="forgot_password2").input("replacement99")
+    _submit(t, "forgot_form", "Reset password")
+    new_code = t.session_state["reset_result"]
+    assert new_code and new_code != code
+    t.text_input(key="login_email").input("forgetful@example.com")
+    t.text_input(key="login_password").input("replacement99")
+    _submit(t, "login_form", "Log in")
+    assert t.session_state["user"] is not None
+
+
+def test_forgot_password_wrong_code_shows_generic_error(at_signed_out):
+    import tests.fake_env as fake_env
+    t = at_signed_out
+    t.text_input(key="forgot_email").input(fake_env.TEST_EMAIL)
+    t.text_input(key="forgot_code").input("AAAA-AAAA-AAAA-AAAA")
+    t.text_input(key="forgot_password").input("replacement99")
+    t.text_input(key="forgot_password2").input("replacement99")
+    _submit(t, "forgot_form", "Reset password")
+    assert "Incorrect email or recovery code" in " ".join(e.value for e in t.error)
+    assert t.session_state["reset_result"] is None
+
+
+def test_change_password_from_account_panel(at_signed_out):
+    t = at_signed_out
+    _sign_up(t, "changer@example.com", "firstpassword1")
+    t.text_input(key="cp_current").input("firstpassword1")
+    t.text_input(key="cp_new").input("secondpassword2")
+    t.text_input(key="cp_new2").input("secondpassword2")
+    _submit(t, "change_password_form", "Change password")
+    from core import auth as auth_core
+    assert auth_core.authenticate("changer@example.com", "secondpassword2")
+    t.text_input(key="cp_current").input("wrong-current")
+    t.text_input(key="cp_new").input("thirdpassword3")
+    t.text_input(key="cp_new2").input("thirdpassword3")
+    _submit(t, "change_password_form", "Change password")
+    assert "current password is incorrect" in " ".join(e.value for e in t.error)
+
+
+def test_generate_new_recovery_code_from_account_panel(at_signed_out):
+    t = at_signed_out
+    _sign_up(t, "regen@example.com")
+    first = t.session_state["recovery_notice"]
+    click(t, "I've saved it")
+    click(t, "Generate new recovery code")
+    second = t.session_state["recovery_notice"]
+    assert second and second != first
+
+
+def test_delete_account_needs_the_password_and_logs_out(at_signed_out):
+    from core import auth as auth_core
+    t = at_signed_out
+    _sign_up(t, "leaver@example.com", "leavingpass1")
+    t.text_input(key="del_password").input("not-my-password")
+    _submit(t, "delete_account_form", "Delete my account")
+    assert t.session_state["user"] is not None                       # wrong password: nothing happens
+    assert "Incorrect password" in " ".join(e.value for e in t.error)
+    t.text_input(key="del_password").input("leavingpass1")
+    _submit(t, "delete_account_form", "Delete my account")
+    assert t.session_state["user"] is None
+    assert auth_core.get_user_by_email("leaver@example.com") is None
