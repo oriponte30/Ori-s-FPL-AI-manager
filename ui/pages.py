@@ -62,7 +62,17 @@ def squad_page(out, players, horizon):
             if top - cur > 0.15:
                 wide_button("✨ Auto-pick best XI", on_click=actions.auto_lineup)
     elif sq.vacancies:
-        st.info("🧩 You have empty slots. Click a ➕ slot on the pitch to pick a replacement.")
+        if ss.is_draft:
+            left = len(sq.vacancies)
+            c1, c2 = st.columns([3, 1.3])
+            with c1:
+                st.info(f"🏗️ Building a new squad from scratch — £{sq.bank:.1f}m left, "
+                        f"{left} slot{'s' if left != 1 else ''} to fill. Click a ➕ on the pitch to pick a "
+                        "player, or let the AI draft the rest.")
+            with c2:
+                wide_button("🤖 Auto-build with AI", on_click=actions.auto_build_squad, type="primary")
+        else:
+            st.info("🧩 You have empty slots. Click a ➕ slot on the pitch to pick a replacement.")
 
     if ss.mode == "swap":
         src = players.loc[ss.swap_src]
