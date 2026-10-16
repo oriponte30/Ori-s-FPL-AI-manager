@@ -1,11 +1,13 @@
 """Button callbacks and session state. Callbacks run *before* the script reruns, so every click costs one rerun."""
 from __future__ import annotations
 
+import pandas as pd
 import streamlit as st
 
-from core import api, auth, team
+from core import api, auth, optimizer, team
 from core.history import norm_name as norm
 from core.lineup import best_lineup
+from core.model import plan_scores, safe_xp
 from core import config as C
 from core.squad import Squad
 
@@ -18,7 +20,7 @@ DEFAULTS = dict(
     ai_plan=None, flash=None, sync_error=None, loaded_id=None, team_id_input=C.DEFAULT_TEAM_ID, ft_input=1,
     horizon=C.DEFAULT_HORIZON, half_life=C.DEFAULT_HALF_LIFE, min_value=96.0, db_limit=24, run_counter=0,
     gate_enabled=True, gate_horizon=C.GATE_HORIZON, gate_min_gain=C.GATE_MIN_GAIN, gate_flex=C.GATE_FLEX_BASE,
-    user=None, auth_error=None,
+    user=None, auth_error=None, is_draft=False,
 )
 
 
@@ -50,7 +52,7 @@ def sign_up(email: str, password: str, team_id: str):
         return
     ss.user, ss.auth_error = user, None
     ss.team_id_input = user.team_id or ""           # no demo team for a brand-new account with no team linked
-    ss.loaded_id = None                             # let the app's first-load sync pick it up
+    ss.loaded_id, ss.is_draft = None, False         # let the app's first-load sync pick it up
     flash(f"Welcome! Account created for {user.email}.")
     st.rerun()                                      # the login screen already started rendering this run; jump
                                                      # straight to the app instead of waiting for another click
@@ -65,7 +67,7 @@ def log_in(email: str, password: str):
         return
     ss.user, ss.auth_error = user, None
     ss.team_id_input = user.team_id or ""
-    ss.loaded_id = None
+    ss.loaded_id, ss.is_draft = None, False
     flash(f"Welcome back, {user.email}.")
     st.rerun()
 
@@ -75,6 +77,7 @@ def log_out():
     ss.user = None
     ss.squad = ss.ai_plan = ss.selected = ss.view = ss.mode = ss.loaded_id = None
     ss.team_id_input = C.DEFAULT_TEAM_ID
+    ss.is_draft = False
     flash("Logged out.", "👋")
     st.rerun()                                      # jump straight to the login screen instead of a half-torn-down app
 
@@ -91,10 +94,11 @@ def update_linked_team():
     if not team_id:
         ss.squad = ss.ai_plan = ss.selected = ss.view = ss.mode = None
         ss.team_id_input = ss.loaded_id = None
+        ss.is_draft = False
         flash("Linked team removed.")
         return
     ss.team_id_input = team_id
-    ss.loaded_id = None
+    ss.loaded_id, ss.is_draft = None, False
     sync_team()
     flash("Linked team updated.")
 
@@ -111,7 +115,7 @@ def players():
 def sync_team():
     ss = st.session_state
     tid = str(ss.team_id_input).strip()
-    ss.loaded_id = tid
+    ss.loaded_id, ss.is_draft = tid, False
     if not tid.isdigit():
         ss.sync_error = "Team ID must be a number (find it in the URL of your FPL 'Points' page)."
         return
@@ -130,6 +134,39 @@ def sync_team():
     ss.page = PAGE_SQUAD
     st.query_params["team"] = tid
     flash(f"Team {tid} loaded.")
+
+
+def start_draft_squad():
+    """Start a brand-new squad from inside the app — no FPL team ID or real account needed to try it out."""
+    ss = st.session_state
+    ss.squad = Squad.new_draft()
+    ss.ft_input = 1
+    ss.ai_plan = ss.selected = ss.view = ss.mode = None
+    ss.loaded_id, ss.is_draft = None, True
+    ss.page = PAGE_SQUAD
+    flash("New squad started — £100.0m to spend. Click ➕ on the pitch, or let the AI draft it for you.", "🏗️")
+
+
+def auto_build_squad(strategy: str = "Hybrid"):
+    """One-click fill for a from-scratch squad: the AI drafts a full 15 within budget, keeping anything
+    already picked by hand (locked, like a Wildcard that must also keep those players)."""
+    ss = st.session_state
+    sq = ss.squad
+    p = players()
+    plan = plan_scores(p, ss.horizon)
+    xp1 = pd.Series(safe_xp(p, 0), index=p.index)
+    res = optimizer.optimize(p, plan, xp1, bank=sq.bank, current_ids=sq.ids, selling=sq.selling,
+                             free_transfers=0, chip="WC", strategy=strategy, locked=sq.ids or None,
+                             min_value=ss.min_value)
+    if res is None:
+        flash("Couldn't fit a full squad in the budget — try again, or free up a manually picked player.", "❌")
+        return
+    bank = round(res.budget - sum(p.at[i, "now_cost"] for i in res.ids), 1)
+    selling = {i: p.at[i, "now_cost"] for i in res.ids}
+    sq.apply_plan(res.ids, res.info, bank, selling, None)
+    sq.mark_as_baseline()
+    ss.ft_input, ss.view, ss.page = 1, None, PAGE_SQUAD
+    flash("AI drafted your squad — tweak anything you like, or head to the AI Lab.", "🤖")
 
 
 def refresh_data():
@@ -205,12 +242,18 @@ def sell_player(pid: int):
 
 def sign_player(pid: int):
     ss = st.session_state
+    name = players().at[pid, 'web_name']
     ok, msg = ss.squad.transfer_in(pid, ss.score)
     if ok:
-        flash(f"{players().at[pid, 'web_name']} added to your squad.", "➕")
         ss.selected = None
-        if not ss.squad.vacancies:
+        complete = not ss.squad.vacancies
+        if complete:
             ss.view, ss.page = None, PAGE_SQUAD
+        if complete and ss.is_draft:
+            ss.squad.mark_as_baseline()               # a fresh draft, not a real transfer history
+            flash(f"{name} added — squad complete! Explore the AI Lab whenever you're ready.", "🎉")
+        else:
+            flash(f"{name} added to your squad.", "➕")
     else:
         flash(msg, "❌")
 
