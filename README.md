@@ -41,6 +41,11 @@ or log out.
   market by hand, or click "🤖 Auto-build with AI" to have the optimiser draft the rest (or all of it) within budget,
   keeping anything already picked. Once all 15 slots are filled it behaves like a normal loaded squad — My Squad, the
   AI Lab, transfers — except there's nothing to sync back to the real FPL site (`core/squad.py: Squad.new_draft`).
+* **Forgot your password?** There is no email service, so every account gets a one-time **recovery code** at sign-up
+  (shown once, stored only as a salted hash). The login screen's "Forgot password" tab takes email + recovery code + a new
+  password, resets it and issues a fresh code. Accounts that predate this get one from the sidebar:
+  account panel -> "Password & recovery" -> "Generate new recovery code". That panel also has Change password, and
+  "Delete account" (asks for the password). Older databases are upgraded automatically (two nullable columns are added).
 * **Passwords** are never stored — only a salted PBKDF2-SHA256 hash (120,000 rounds, Python's stdlib `hashlib`, no extra
   dependency). A login failure always shows the same generic "Incorrect email or password" message, so a wrong guess can't
   reveal whether an email exists.
