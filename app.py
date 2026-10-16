@@ -25,7 +25,7 @@ from core.squad import Squad  # noqa: E402
 from core import auth as auth_core  # noqa: E402
 from ui import actions, data, pages  # noqa: E402
 from ui.auth_pages import account_panel, auth_gate  # noqa: E402
-from ui.components import header  # noqa: E402
+from ui.components import header, wide_button  # noqa: E402
 from ui.styles import APP_CSS  # noqa: E402
 
 
@@ -136,8 +136,12 @@ def main():
     if sq is not None:
         labels = [actions.PAGE_SQUAD, actions.PAGE_LAB] + labels
     else:
-        st.info("👈 Add your FPL Team ID in the account panel in the sidebar to load your squad. "
-                "You can browse players meanwhile.")
+        c1, c2 = st.columns([3, 1.3])
+        with c1:
+            st.info("👈 Add your FPL Team ID in the account panel in the sidebar to load your real squad — "
+                    "or build a brand-new one below, no FPL account needed. You can browse players meanwhile either way.")
+        with c2:
+            wide_button("🏗️ Build a team here", on_click=actions.start_draft_squad)
     if ss.page not in labels:
         ss.page = labels[0]
     with st.container(key="nav"):
