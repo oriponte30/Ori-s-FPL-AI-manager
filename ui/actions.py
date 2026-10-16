@@ -20,7 +20,7 @@ DEFAULTS = dict(
     ai_plan=None, flash=None, sync_error=None, loaded_id=None, team_id_input=C.DEFAULT_TEAM_ID, ft_input=1,
     horizon=C.DEFAULT_HORIZON, half_life=C.DEFAULT_HALF_LIFE, min_value=96.0, db_limit=24, run_counter=0,
     gate_enabled=True, gate_horizon=C.GATE_HORIZON, gate_min_gain=C.GATE_MIN_GAIN, gate_flex=C.GATE_FLEX_BASE,
-    user=None, auth_error=None, is_draft=False,
+    user=None, auth_error=None, is_draft=False, recovery_notice=None, reset_result=None,
 )
 
 
@@ -51,6 +51,7 @@ def sign_up(email: str, password: str, team_id: str):
         ss.auth_error = ("signup", str(e))
         return
     ss.user, ss.auth_error = user, None
+    ss.recovery_notice = auth.generate_recovery_code(user.id)     # shown once, right after sign-up
     ss.team_id_input = user.team_id or ""           # no demo team for a brand-new account with no team linked
     ss.loaded_id, ss.is_draft = None, False         # let the app's first-load sync pick it up
     flash(f"Welcome! Account created for {user.email}.")
@@ -65,7 +66,7 @@ def log_in(email: str, password: str):
     except auth.AuthError as e:
         ss.auth_error = ("login", str(e))
         return
-    ss.user, ss.auth_error = user, None
+    ss.user, ss.auth_error, ss.reset_result = user, None, None
     ss.team_id_input = user.team_id or ""
     ss.loaded_id, ss.is_draft = None, False
     flash(f"Welcome back, {user.email}.")
@@ -78,8 +79,64 @@ def log_out():
     ss.squad = ss.ai_plan = ss.selected = ss.view = ss.mode = ss.loaded_id = None
     ss.team_id_input = C.DEFAULT_TEAM_ID
     ss.is_draft = False
+    ss.recovery_notice = ss.reset_result = None
     flash("Logged out.", "👋")
     st.rerun()                                      # jump straight to the login screen instead of a half-torn-down app
+
+
+def reset_password(email: str, code: str, new_password: str, confirm: str):
+    """'Forgot password': recovery code + new password. On success shows the NEW recovery code on the same screen."""
+    ss = st.session_state
+    if new_password != confirm:
+        ss.auth_error = ("forgot", "Passwords don't match.")
+        return
+    try:
+        ss.reset_result = auth.reset_password_with_code(email, code, new_password)
+    except auth.AuthError as e:
+        ss.auth_error, ss.reset_result = ("forgot", str(e)), None
+        return
+    ss.auth_error = None
+
+
+def dismiss_recovery_notice():
+    st.session_state.recovery_notice = None
+
+
+def new_recovery_code():
+    ss = st.session_state
+    ss.recovery_notice = auth.generate_recovery_code(ss.user.id)
+    ss.auth_error = None
+
+
+def change_password(current: str, new_password: str, confirm: str):
+    ss = st.session_state
+    if new_password != confirm:
+        ss.auth_error = ("security", "New passwords don't match.")
+        return
+    try:
+        auth.change_password(ss.user.id, current, new_password)
+    except auth.AuthError as e:
+        ss.auth_error = ("security", str(e))
+        return
+    ss.auth_error = None
+    flash("Password changed.", "🔑")
+
+
+def delete_account(password: str):
+    """Permanently delete the signed-in account (asks for the password first), then return to the login screen."""
+    ss = st.session_state
+    try:
+        auth.verify_password(ss.user.id, password)
+    except auth.AuthError as e:
+        ss.auth_error = ("delete", str(e))
+        return
+    auth.delete_account(ss.user.id)
+    ss.user = None
+    ss.squad = ss.ai_plan = ss.selected = ss.view = ss.mode = ss.loaded_id = None
+    ss.team_id_input = C.DEFAULT_TEAM_ID
+    ss.is_draft, ss.auth_error, ss.recovery_notice, ss.reset_result = False, None, None, None
+    flash("Your account has been deleted.", "🗑️")
+    st.rerun()
 
 
 def update_linked_team():
