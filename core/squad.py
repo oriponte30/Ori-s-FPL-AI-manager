@@ -35,6 +35,31 @@ class Squad:
         s.save_snapshot()
         return s
 
+    @classmethod
+    def new_draft(cls, budget: float = 100.0) -> "Squad":
+        """An empty 15-slot squad to build from scratch — no linked FPL team ID needed.
+
+        Lays out a standard starting formation (1 GKP / 4 DEF / 4 MID / 2 FWD on the pitch, the rest on the
+        bench) as empty vacancies, so the usual "pick a replacement" flow (➕ slots, the market page) fills
+        them in one at a time, exactly as it does for a real squad after a sale.
+        """
+        layout = ([("GKP", 1)] + [("DEF", o) for o in range(2, 6)] + [("MID", o) for o in range(6, 10)]
+                  + [("FWD", o) for o in (10, 11)] + [("GKP", 12), ("DEF", 13), ("MID", 14), ("FWD", 15)])
+        vacancies = [{"order": o, "pos": p} for p, o in layout]
+        s = cls(ids=[], info={}, selling={}, bank=round(float(budget), 1), baseline_ids=[], vacancies=vacancies,
+                chips_used=[], active_chip=None, ft_estimate=1, already_made=0, picks_gw=None)
+        s.save_snapshot()
+        return s
+
+    def mark_as_baseline(self) -> None:
+        """Treat the current squad as the starting point: no transfers counted, 'Reset' returns here.
+
+        Used once a from-scratch draft is fully built (by hand or by auto_build_squad) — it was never a real
+        FPL transfer history to compare against, so counting all 15 signings as "transfers made" would be wrong.
+        """
+        self.baseline_ids = list(self.ids)
+        self.save_snapshot()
+
     def save_snapshot(self):
         self._snapshot = {k: copy.deepcopy(getattr(self, k)) for k in
                           ("ids", "info", "selling", "bank", "vacancies", "active_chip")}
