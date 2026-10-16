@@ -9,7 +9,8 @@ redeploy on most free hosts, and gets slow under concurrent writers; Postgres do
     # (nothing set) -> uses fpl_auth.db next to this file        # local / development
 
 Passwords are never stored: only a salted PBKDF2-SHA256 hash (120,000 rounds, stdlib `hashlib`, no extra
-dependency). Email is the login key, stored lower-cased.
+dependency). Email is the login key, stored lower-cased. Forgotten passwords are reset with a one-time recovery code
+(see "Password recovery" below).
 """
 from __future__ import annotations
 
@@ -96,6 +97,25 @@ def init_db() -> None:
                 id {pk}, email TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL, salt TEXT NOT NULL,
                 team_id TEXT, created_at {ts}
             )""")
+        _add_missing_columns(conn)
+
+
+# Columns added after the first release. `CREATE TABLE IF NOT EXISTS` never alters an existing table, so a database
+# created by an older version (e.g. the live Postgres one) is upgraded here, once, the first time it is opened.
+_LATER_COLUMNS = ("recovery_hash", "recovery_salt")
+
+
+def _add_missing_columns(conn) -> None:
+    cur = conn.cursor()
+    if _db_url():
+        cur.execute("SELECT column_name FROM information_schema.columns WHERE table_name = 'users'")
+        have = {r[0] for r in cur.fetchall()}
+    else:
+        cur.execute("PRAGMA table_info(users)")
+        have = {r[1] for r in cur.fetchall()}
+    for col in _LATER_COLUMNS:
+        if col not in have:
+            cur.execute(f"ALTER TABLE users ADD COLUMN {col} TEXT")
 
 
 def reset_db_for_tests(path: str) -> None:
@@ -219,6 +239,73 @@ def change_password(user_id: int, current_password: str, new_password: str) -> N
     with _connect() as (conn, ph):
         conn.cursor().execute(f"UPDATE users SET password_hash = {ph}, salt = {ph} WHERE id = {ph}",
                               (new_hash, new_salt, user_id))
+
+
+# =============================================================================================================
+# Password recovery. There is no email service, so every account gets a one-time RECOVERY CODE (shown once, kept
+# only as a salted hash, like the password). Forgot your password? Email + recovery code + new password resets it
+# and issues a fresh code. 16 characters from a 32-letter alphabet = 80 bits, so guessing one is not feasible.
+# =============================================================================================================
+_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"      # no 0/O/1/I: nothing to misread when written down
+_CODE_LEN = 16
+
+
+def _normalize_code(code: str) -> str:
+    return re.sub(r"[\s-]", "", (code or "")).upper()
+
+
+def _format_code(raw: str) -> str:
+    return "-".join(raw[i:i + 4] for i in range(0, len(raw), 4))
+
+
+def generate_recovery_code(user_id: int) -> str:
+    """Create (or replace) this account's recovery code and return it. Only its hash is stored: this is the
+    one and only time the plain code exists, so the caller must show it to the user right away."""
+    raw = "".join(secrets.choice(_CODE_ALPHABET) for _ in range(_CODE_LEN))
+    h, salt = _hash_password(raw)
+    with _connect() as (conn, ph):
+        conn.cursor().execute(f"UPDATE users SET recovery_hash = {ph}, recovery_salt = {ph} WHERE id = {ph}",
+                              (h, salt, user_id))
+    return _format_code(raw)
+
+
+def has_recovery_code(user_id: int) -> bool:
+    with _connect() as (conn, ph):
+        cur = conn.cursor()
+        cur.execute(f"SELECT recovery_hash FROM users WHERE id = {ph}", (user_id,))
+        row = cur.fetchone()
+    return bool(row and row[0])
+
+
+def reset_password_with_code(email: str, code: str, new_password: str) -> str:
+    """Forgot-password reset. Returns the NEW recovery code (the used one stops working). A wrong email, a wrong
+    code and an account with no code all give the same generic error, like login does."""
+    generic = AuthError("Incorrect email or recovery code.")
+    email = normalize_email(email)
+    with _connect() as (conn, ph):
+        cur = conn.cursor()
+        cur.execute(f"SELECT id, recovery_hash, recovery_salt FROM users WHERE email = {ph}", (email,))
+        row = cur.fetchone()
+    if row is None or not row[1] or not row[2]:
+        raise generic
+    if not _verify_password(_normalize_code(code), row[1], row[2]):
+        raise generic
+    validate_password(new_password)                  # checked only after the code is proven, so it leaks nothing
+    new_hash, new_salt = _hash_password(new_password)
+    with _connect() as (conn, ph):
+        conn.cursor().execute(f"UPDATE users SET password_hash = {ph}, salt = {ph} WHERE id = {ph}",
+                              (new_hash, new_salt, row[0]))
+    return generate_recovery_code(row[0])
+
+
+def verify_password(user_id: int, password: str) -> None:
+    """Raise AuthError unless `password` is this account's current password (for sensitive actions)."""
+    with _connect() as (conn, ph):
+        cur = conn.cursor()
+        cur.execute(f"SELECT password_hash, salt FROM users WHERE id = {ph}", (user_id,))
+        row = cur.fetchone()
+    if row is None or not _verify_password(password or "", row[0], row[1]):
+        raise AuthError("Incorrect password.")
 
 
 def delete_account(user_id: int) -> None:
