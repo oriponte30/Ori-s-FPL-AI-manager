@@ -36,6 +36,11 @@ Everyone signs in with an email + password before they can use the app; each acc
 has to type it in every session. The account panel (sidebar, once signed in) lets you change or remove the linked team,
 or log out.
 
+* **No FPL account yet?** A signed-in account with no team ID linked gets a "🏗️ Build a team here" button instead of the
+  usual squad. It starts an empty 15-slot draft (£100.0m budget, no real FPL team required): fill each ➕ slot from the
+  market by hand, or click "🤖 Auto-build with AI" to have the optimiser draft the rest (or all of it) within budget,
+  keeping anything already picked. Once all 15 slots are filled it behaves like a normal loaded squad — My Squad, the
+  AI Lab, transfers — except there's nothing to sync back to the real FPL site (`core/squad.py: Squad.new_draft`).
 * **Passwords** are never stored — only a salted PBKDF2-SHA256 hash (120,000 rounds, Python's stdlib `hashlib`, no extra
   dependency). A login failure always shows the same generic "Incorrect email or password" message, so a wrong guess can't
   reveal whether an email exists.
