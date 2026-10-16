@@ -50,6 +50,17 @@ def click(t, label_part):
     raise AssertionError(f"no button {label_part}")
 
 
+def click_key(t, key):
+    """Like click(), but an exact key match — for keys like 'cbtn_pitch_slot1' that are substrings of others
+    (e.g. 'cbtn_pitch_slot12')."""
+    for b in t.button:
+        if b.key == key:
+            b.click().run()
+            assert not t.exception, t.exception
+            return
+    raise AssertionError(f"no button with key {key}")
+
+
 def go(t, page):
     t.session_state["page"] = page
     t.run()
@@ -335,3 +346,95 @@ def test_ai_lab_over_budget_team_shows_red_banner_and_blocks_apply(at):
     assert any("NOT LEGAL" in e.value for e in at.error)
     apply_ = [b for b in at.button if "Apply to My Squad" in (b.label or "")]
     assert apply_ and apply_[0].disabled
+
+
+# ------------------------------------------------------------------ building a squad with no FPL team ID
+@pytest.fixture()
+def at_no_team():
+    """An AppTest signed in as an account with no FPL team linked — the "build from scratch" starting point."""
+    import tests.fake_env as fake_env
+    t = AppTest.from_file(SCRIPT, default_timeout=60)
+    t.session_state["user"] = fake_env.NOTEAM_USER
+    t.session_state["team_id_input"] = ""                # mirrors what log_in() sets for a user with no team linked
+    t.run()
+    assert not t.exception, t.exception
+    return t
+
+
+def test_no_team_shows_build_option_instead_of_a_squad(at_no_team):
+    assert at_no_team.session_state["squad"] is None
+    assert any("Build a team here" in (b.label or "") for b in at_no_team.button)
+
+
+def test_build_a_team_here_starts_an_empty_draft(at_no_team):
+    click(at_no_team, "Build a team here")
+    sq = at_no_team.session_state["squad"]
+    assert sq is not None and sq.ids == [] and len(sq.vacancies) == 15 and sq.bank == 100.0
+    assert at_no_team.session_state["is_draft"] is True
+    assert any("Auto-build with AI" in (b.label or "") for b in at_no_team.button)
+
+
+def test_auto_build_drafts_a_legal_complete_squad(at_no_team):
+    click(at_no_team, "Build a team here")
+    click(at_no_team, "Auto-build with AI")
+    sq = at_no_team.session_state["squad"]
+    assert len(sq.ids) == 15 and not sq.vacancies
+    assert sq.bank >= -1e-9
+    assert sq.transfers_made() == 0                      # a fresh draft isn't counted as 15 real transfers
+    assert not any("Auto-build with AI" in (b.label or "") for b in at_no_team.button)
+
+
+def _first_affordable_market_pid(t):
+    """Open the market for whatever position/slot is current, restricted to affordable players, and return
+    the id of the first one shown (or None if nothing in the synthetic world fits)."""
+    t.session_state["mk_aff"] = True
+    t.run()
+    assert not t.exception, t.exception
+    for b in t.button:
+        if (b.key or "").startswith("cbtn_mkt_"):
+            return int(b.key.rsplit("_", 1)[1])
+    return None
+
+
+def test_manual_slot_click_opens_market_for_that_position(at_no_team):
+    click(at_no_team, "Build a team here")
+    sq = at_no_team.session_state["squad"]
+    vac = sq.vacancies[0]
+    click_key(at_no_team, f"cbtn_pitch_slot{vac['order']}")
+    assert at_no_team.session_state["view"] == "market"
+    assert at_no_team.session_state["market_pos"] == vac["pos"]
+    # the market only lists players of that position, each with a "Sign" offer one profile-click away
+    pid = _first_affordable_market_pid(at_no_team)
+    assert pid is not None, "synthetic world has no affordable candidate for the first slot"
+    click_key(at_no_team, f"cbtn_mkt_{pid}")
+    click(at_no_team, "➕ Sign")
+    sq = at_no_team.session_state["squad"]
+    assert len(sq.ids) == 1 and len(sq.vacancies) == 14
+    assert at_no_team.session_state["is_draft"] is True
+
+
+def test_full_manual_draft_resets_transfer_baseline(at_no_team):
+    click(at_no_team, "Build a team here")
+    sq = at_no_team.session_state["squad"]
+    guard = 0
+    while sq.vacancies:
+        guard += 1
+        assert guard <= 30, "did not converge on a complete squad"
+        on_market = at_no_team.session_state["view"] == "market"
+        cur_pos = at_no_team.session_state.get("market_pos")
+        # signing stays on the market for the same position while another vacancy of it remains (handy for
+        # drafting two of the same position back to back) — only navigate back to the pitch once it's empty
+        if not on_market or not any(v["pos"] == cur_pos for v in sq.vacancies):
+            if on_market:
+                click(at_no_team, "⬅️ Back to pitch")
+            vac = sq.vacancies[0]
+            click_key(at_no_team, f"cbtn_pitch_slot{vac['order']}")
+        pid = _first_affordable_market_pid(at_no_team)
+        if pid is None:
+            pytest.skip("synthetic world has no affordable candidate left for this slot")
+        click_key(at_no_team, f"cbtn_mkt_{pid}")
+        click(at_no_team, "➕ Sign")
+        sq = at_no_team.session_state["squad"]
+    assert len(sq.ids) == 15 and not sq.vacancies
+    assert sq.baseline_ids == sq.ids
+    assert sq.transfers_made() == 0                       # a hand-built draft isn't counted as 15 real transfers
