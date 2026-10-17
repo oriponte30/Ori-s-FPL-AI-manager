@@ -347,3 +347,17 @@ def test_codes_unavailable_without_a_provider():
     auth.create_user("a@b.com", "correcthorse")
     with pytest.raises(auth.AuthError, match="isn't set up"):
         auth.request_login_code("a@b.com", "email")
+
+
+def test_google_sign_in_reuses_the_existing_email_account_and_creates_new_ones():
+    first = auth.create_user("g-existing@example.com", "a-good-password1")
+    again = auth.get_or_create_user_by_email("G-Existing@Example.com")
+    assert again.id == first.id                                   # same account, whichever way it is reached
+    fresh = auth.get_or_create_user_by_email("g-new@example.com")
+    assert fresh.id != first.id and fresh.email == "g-new@example.com"
+    with pytest.raises(auth.AuthError):
+        auth.authenticate("g-new@example.com", "anything-else-1")  # the random password is not guessable
+
+
+def test_device_login_lasts_three_months():
+    assert auth.SESSION_DAYS == 90
