@@ -21,10 +21,11 @@ MU_H, MU_A = 1.55, 1.25
 
 
 class World:
-    def __init__(self, seed=7, next_gw=8, dgw=True):
+    def __init__(self, seed=7, next_gw=8, dgw=True, dgw_gw=None):
         self.rng = np.random.default_rng(seed)
         r = self.rng
         self.next_gw = next_gw
+        self.dgw_gw = dgw_gw
         self.teams = np.arange(1, 21)
         self.att = np.exp(r.normal(0, 0.22, 20))
         self.de = np.exp(r.normal(0, 0.20, 20))
@@ -51,7 +52,7 @@ class World:
                     h, aw = (a, b) if (rd + leg) % 2 == 0 else (b, a)
                     fx.append(dict(id=fid, event=gw, team_h=h + 1, team_a=aw + 1)); fid += 1
         if dgw:     # a double gameweek for 4 teams and a blank for 2 in GW(next+1)
-            g = self.next_gw + 1
+            g = self.dgw_gw or self.next_gw + 1
             fx = [f for f in fx if not (f["event"] == g and (f["team_h"] in (3, 4) or f["team_a"] in (3, 4)))]
             fx.append(dict(id=fid, event=g, team_h=1, team_a=5)); fid += 1
             fx.append(dict(id=fid, event=g, team_h=6, team_a=2)); fid += 1
@@ -267,7 +268,7 @@ class World:
         bank = 5
         value = int(sum(cost[e] * 10 for e in order))
         g = self.next_gw - 1
-        hist = dict(current=[dict(event=i, event_transfers=0, event_transfers_cost=0, bank=bank, value=value)
+        hist = dict(current=[dict(event=i, event_transfers=0, event_transfers_cost=0, bank=bank, value=value, points=45 + i)
                              for i in range(1, g + 1)], past=[], chips=[dict(name="wildcard", event=2, time="x")])
         pk = dict(active_chip=None, picks=picks, entry_history=dict(event=g, bank=bank, value=value))
         # one transfer made in GW5: bought a player at a lower price than now -> selling price uses half the rise
