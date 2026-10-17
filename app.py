@@ -23,7 +23,7 @@ from core import config as C  # noqa: E402
 from core.model import safe_xp  # noqa: E402
 from core.squad import Squad  # noqa: E402
 from core import auth as auth_core  # noqa: E402
-from ui import actions, data, pages  # noqa: E402
+from ui import actions, ai_page, data, pages, planner_pages, session_cookie  # noqa: E402
 from ui.auth_pages import account_panel, auth_gate, recovery_notice  # noqa: E402
 from ui.components import header, wide_button  # noqa: E402
 from ui.styles import APP_CSS  # noqa: E402
@@ -90,6 +90,8 @@ def main():
     auth_core.init_db()
     actions.init_state()
     ss = st.session_state
+    actions.restore_session()                        # a returning browser with a valid cookie skips the login screen
+    session_cookie.flush()                           # sends a queued "remember me" / "forget me" to the browser
     if not auth_gate():                              # shows the login/signup screen until someone is signed in
         return
     recovery_notice()                                # one-time recovery code, right after sign-up
@@ -133,9 +135,9 @@ def main():
         return
 
     # ---- main pages (only the active one renders, so every click is fast) ------------------------------
-    labels = [actions.PAGE_DB, actions.PAGE_SLEEP]
+    labels = [actions.PAGE_AI, actions.PAGE_FIX, actions.PAGE_PRICE, actions.PAGE_DB, actions.PAGE_SLEEP]
     if sq is not None:
-        labels = [actions.PAGE_SQUAD, actions.PAGE_LAB] + labels
+        labels = [actions.PAGE_SQUAD, actions.PAGE_LAB, actions.PAGE_CHIPS] + labels
     else:
         c1, c2 = st.columns([3, 1.3])
         with c1:
@@ -158,10 +160,25 @@ def main():
         pages.squad_page(out, players, ss.horizon)
     elif page == actions.PAGE_LAB:
         pages.lab_page(out, players)
+    elif page == actions.PAGE_FIX:
+        planner_pages.fixtures_page(out, players)
+    elif page == actions.PAGE_CHIPS:
+        planner_pages.chip_page(out, players)
+    elif page == actions.PAGE_PRICE:
+        planner_pages.price_page(out, players)
+    elif page == actions.PAGE_AI:
+        ai_page.ai_page(out, players)
     elif page == actions.PAGE_DB:
         pages.db_page(out, players)
     else:
         pages.sleepers_page(out, players)
 
 
+def footer():
+    st.markdown("<div style='text-align:center;color:#95a5a6;font-size:12px;margin:32px 0 8px;'>"
+                "Unofficial fan project. Not affiliated with, endorsed or sponsored by the Premier League or Fantasy "
+                "Premier League. Predictions are estimates, not guarantees.</div>", unsafe_allow_html=True)
+
+
 main()
+footer()
