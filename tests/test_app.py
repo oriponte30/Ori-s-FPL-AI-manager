@@ -634,3 +634,33 @@ def test_lab_moves_are_clickable_and_pitch_keeps_its_green_style(at):
     assert sum(1 for b in at.button if (b.key or "").startswith("cbtn_tr_")) == 2 * n      # name + photo open the profile
     from ui.styles import APP_CSS
     assert '[class*="st-key-pitch"]' in APP_CSS and '[class*="st-key-bench"]' in APP_CSS     # preview pitch is green too
+
+
+def test_phone_nudge_lets_an_email_only_account_add_a_phone_and_then_log_in_with_it(at_signed_out):
+    from core import auth as auth_core
+    user = auth_core.create_user("nudge-me@example.com", "a-good-password1")
+    t = AppTest.from_file(SCRIPT, default_timeout=60)
+    t.session_state["user"] = user
+    t.run()
+    assert not t.exception, t.exception
+    assert "Add your phone number" in " ".join(m.value for m in t.markdown)
+    t.text_input(key="nudge_phone").set_value("054 777 1234")
+    t.button(key="nudge_save").click().run()
+    assert not t.exception, t.exception
+    assert auth_core.get_user_by_identifier("0547771234").email == "nudge-me@example.com"
+    assert "Add your phone number" not in " ".join(m.value for m in t.markdown)     # prompt is gone for good
+    assert auth_core.authenticate("054 777 1234", "a-good-password1").id == user.id
+
+
+def test_phone_nudge_can_be_dismissed_and_is_not_shown_without_need():
+    from core import auth as auth_core
+    user = auth_core.create_user("nudge-skip@example.com", "a-good-password1")
+    t = AppTest.from_file(SCRIPT, default_timeout=60)
+    t.session_state["user"] = user
+    t.run()
+    t.button(key="nudge_hide").click().run()
+    assert "Add your phone number" not in " ".join(m.value for m in t.markdown)
+
+
+def test_google_button_is_hidden_until_it_is_configured(at_signed_out):
+    assert not [b for b in at_signed_out.button if b.key == "google_login"]
