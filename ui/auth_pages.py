@@ -9,17 +9,35 @@ from . import actions
 from .components import wide_button
 
 
+_LOGIN_CSS = """<style>
+.login-hero { max-width:460px; margin:40px auto 8px; text-align:center; font-family:'Segoe UI',Tahoma,sans-serif; }
+.login-hero h1 { font-size:2.1rem; font-weight:900; margin:0 0 6px; color:#e74c3c; line-height:1.15; }
+.login-hero p { color:#5d6d7e; margin:0; font-size:15px; }
+.or-line { display:flex; align-items:center; gap:10px; color:#95a5a6; font-size:12px; font-weight:800; letter-spacing:1px; margin:10px 0; }
+.or-line::before, .or-line::after { content:""; flex:1; height:1px; background:#dfe6e9; }
+</style>"""
+
+_CHANNEL_LABEL = {"email": "📧 Email", "sms": "💬 Text message"}
+
+
+def _mask(identifier: str) -> str:
+    ident = (identifier or "").strip()
+    if "@" in ident:
+        name, _, dom = ident.partition("@")
+        return (name[:1] + "***@" + dom)
+    return "***" + ident[-3:] if len(ident) > 3 else ident
+
+
 def auth_gate() -> bool:
     """Renders the login/signup screen if nobody is signed in. Returns True once a user IS signed in."""
     ss = st.session_state
     if ss.user is not None:
         return True
 
-    st.markdown(
-        "<div style='max-width:420px;margin:48px auto 0;text-align:center;'>"
-        "<h1 style='margin-bottom:4px;'>⚽ Ori's Elite AI FPL Manager</h1>"
-        "<p style='color:#7f8c8d;'>Sign in to load your team automatically every time.</p></div>",
-        unsafe_allow_html=True)
+    st.markdown(_LOGIN_CSS + "<div class='login-hero'>"
+                "<h1>⚽ Ori's AI FPL manager</h1>"
+                "<p>Sign in to load your team automatically every time.</p></div>",
+                unsafe_allow_html=True)
     _, col, _ = st.columns([1, 1.3, 1])
     with col:
         with st.container(border=True):
@@ -33,22 +51,57 @@ def auth_gate() -> bool:
     return False
 
 
+def _code_request_form(purpose: str):
+    """Step 1 of a code flow: who are you, and where should the code go?"""
+    channels = auth.code_channels()
+    with st.form(f"code_request_{purpose}"):
+        ident = st.text_input("Email or phone number", key=f"code_ident_{purpose}")
+        channel = (st.radio("Send the code by", channels, format_func=_CHANNEL_LABEL.get, horizontal=True,
+                            key=f"code_channel_{purpose}") if len(channels) > 1 else channels[0])
+        sent = st.form_submit_button("Send me a code", width="stretch")
+    if sent:
+        actions.send_login_code(ident, channel, purpose)
+        st.rerun()
+
+
 def _login_form():
     ss = st.session_state
     with st.form("login_form"):
-        email = st.text_input("Email", key="login_email")
+        ident = st.text_input("Email or phone number", key="login_email")
         pw = st.text_input("Password", type="password", key="login_password")
         submitted = st.form_submit_button("Log in", type="primary", width="stretch")
     if submitted:
-        actions.log_in(email, pw)
+        actions.log_in(ident, pw)
     if ss.auth_error and ss.auth_error[0] == "login":
         st.error(ss.auth_error[1])
+
+    st.markdown("<div class='or-line'>OR</div>", unsafe_allow_html=True)
+    if not auth.code_channels():
+        st.caption("📩 Signing in with a code (email or text) isn't switched on yet — the site owner can enable it in the "
+                   "site settings. Meanwhile, use your password.")
+        return
+    pend = ss.otp_pending if ss.otp_pending and ss.otp_pending.get("purpose") == "login" else None
+    if pend is None:
+        st.markdown("**Get a one-time code**")
+        _code_request_form("login")
+        if ss.auth_error and ss.auth_error[0] == "login":
+            pass
+        return
+    st.success(f"We sent a 6-digit code to {_mask(pend['identifier'])}. It works for {auth.CODE_MINUTES} minutes.")
+    with st.form("code_verify_login"):
+        code = st.text_input("Your code", key="code_value_login", max_chars=8, placeholder="123456")
+        go = st.form_submit_button("Log in with code", type="primary", width="stretch")
+    if go:
+        actions.log_in_with_code(code)
+    st.button("Use a different email / number", on_click=actions.cancel_login_code, key="code_cancel_login")
 
 
 def _signup_form():
     ss = st.session_state
     with st.form("signup_form"):
         email = st.text_input("Email", key="signup_email")
+        phone = st.text_input("Phone number (optional)", key="signup_phone", placeholder="054 123 4567 or +972 54 123 4567",
+                              help="Lets you log in with your number and receive sign-in codes by text.")
         pw = st.text_input("Password", type="password", key="signup_password",
                            help=f"At least {auth.MIN_PASSWORD} characters.")
         pw2 = st.text_input("Confirm password", type="password", key="signup_password2")
@@ -60,17 +113,49 @@ def _signup_form():
         if pw != pw2:
             ss.auth_error = ("signup", "Passwords don't match.")
         else:
-            actions.sign_up(email, pw, team_id)
+            actions.sign_up(email, pw, team_id, phone)
     if ss.auth_error and ss.auth_error[0] == "signup":
         st.error(ss.auth_error[1])
 
 
 def _forgot_form():
     ss = st.session_state
-    st.caption("Enter the email you signed up with and the recovery code you were shown (and told to save) when "
+    if ss.reset_result == "done":
+        st.success("Password changed — you can log in now.")
+    channels = auth.code_channels()
+    method = "Recovery code"
+    if channels:
+        method = st.radio("How do you want to reset it?", ["Recovery code", "A code sent to me"], horizontal=True,
+                          key="forgot_method")
+    if method == "Recovery code":
+        _forgot_with_recovery_code()
+        return
+    pend = ss.otp_pending if ss.otp_pending and ss.otp_pending.get("purpose") == "forgot" else None
+    if pend is None:
+        _code_request_form("forgot")
+        if ss.auth_error and ss.auth_error[0] == "forgot":
+            st.error(ss.auth_error[1])
+        return
+    st.success(f"We sent a 6-digit code to {_mask(pend['identifier'])}.")
+    with st.form("forgot_otp_form"):
+        code = st.text_input("Your code", key="forgot_otp_code", max_chars=8, placeholder="123456")
+        pw = st.text_input("New password", type="password", key="forgot_otp_pw", help=f"At least {auth.MIN_PASSWORD} characters.")
+        pw2 = st.text_input("Confirm new password", type="password", key="forgot_otp_pw2")
+        go = st.form_submit_button("Reset password", type="primary", width="stretch")
+    if go:
+        actions.reset_with_code(code, pw, pw2)
+        st.rerun()
+    if ss.auth_error and ss.auth_error[0] == "forgot":
+        st.error(ss.auth_error[1])
+    st.button("Use a different email / number", on_click=actions.cancel_login_code, key="code_cancel_forgot")
+
+
+def _forgot_with_recovery_code():
+    ss = st.session_state
+    st.caption("Enter the email or phone you signed up with and the recovery code you were shown (and told to save) when "
                "you created the account.")
     with st.form("forgot_form"):
-        email = st.text_input("Email", key="forgot_email")
+        email = st.text_input("Email or phone number", key="forgot_email")
         code = st.text_input("Recovery code", key="forgot_code", placeholder="XXXX-XXXX-XXXX-XXXX")
         pw = st.text_input("New password", type="password", key="forgot_password",
                            help=f"At least {auth.MIN_PASSWORD} characters.")
@@ -80,7 +165,7 @@ def _forgot_form():
         actions.reset_password(email, code, pw, pw2)
     if ss.auth_error and ss.auth_error[0] == "forgot":
         st.error(ss.auth_error[1])
-    elif ss.reset_result:
+    elif ss.reset_result and ss.reset_result != "done":
         st.success("Password changed — you can log in now. Your old recovery code no longer works; "
                    "here is the new one. **Save it somewhere safe.**")
         st.code(ss.reset_result, language=None)
@@ -107,9 +192,11 @@ def account_panel():
     with st.expander(f"👤 {ss.user.email}", expanded=False):
         st.text_input("Linked FPL Team ID", value=ss.user.team_id or "", key="account_team_id",
                       help="Changing this updates the team this account loads from now on.")
+        st.text_input("Phone number", value=ss.user.phone or "", key="account_phone", placeholder="+972 54 123 4567",
+                      help="Log in with it and (when enabled) receive sign-in codes by text. Leave empty to remove.")
         c1, c2 = st.columns(2)
         with c1:
-            wide_button("💾 Save", on_click=actions.update_linked_team)
+            wide_button("💾 Save", on_click=actions.update_linked_team_and_phone)
         with c2:
             wide_button("🚪 Log out", on_click=actions.log_out)
         if ss.auth_error and ss.auth_error[0] == "account":
