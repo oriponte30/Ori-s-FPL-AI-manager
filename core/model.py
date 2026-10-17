@@ -791,6 +791,7 @@ class ModelOutput:
     horizon: int
     stale: bool = False             # True when the live API failed and cached data was used
     built_at: float = 0.0           # unix time the model was built (also used as a cache version)
+    fixtures: object = None         # the scheduled fixtures (all gameweeks), for blank / double gameweek lookups
 
 
 def build_model(boot: dict, fixtures_raw, live: pd.DataFrame | None, hist: pd.DataFrame | None,
@@ -868,7 +869,7 @@ def build_model(boot: dict, fixtures_raw, live: pd.DataFrame | None, hist: pd.Da
     deadline = deadline_row.iloc[0] if not deadline_row.empty else None
     return ModelOutput(df=df, next_gw=next_gw, finished=finished, deadline=deadline, team_short=short, team_name=names,
                        team_model=tm, flags={**flags, "n_live_gws": len(gws), "hist_matched": int(df["h_min"].notna().sum()),
-                                             "ep_weight": ep_weight}, events=ev, horizon=H)
+                                             "ep_weight": ep_weight}, events=ev, horizon=H, fixtures=fixtures)
 
 
 def plan_scores(df: pd.DataFrame, horizon: int) -> pd.Series:
