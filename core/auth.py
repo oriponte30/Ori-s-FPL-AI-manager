@@ -1,4 +1,4 @@
-"""Email + password accounts: sign up, log in, and remember each person's FPL team ID so they never type it again.
+"""Email (or phone) + password accounts, plus one-time codes sent by email / text: sign up, log in, and remember each person's FPL team ID so they never type it again.
 
 Framework-free (no Streamlit), backed by a tiny SQL table. Uses SQLite by default — zero setup, one file on disk —
 and swaps to Postgres automatically if a DATABASE_URL environment variable is set, which is the only change needed
@@ -26,9 +26,12 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 
 from . import config as C
+from . import notify
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 MIN_PASSWORD = 8
+CODE_MINUTES = 10                 # a one-time login code stays valid this long
+DEFAULT_COUNTRY_CODE = os.environ.get("FPL_DEFAULT_COUNTRY_CODE", "+972")   # used for numbers typed like 054-123-4567
 PBKDF2_ROUNDS = 120_000
 
 _lock = threading.Lock()          # SQLite allows one writer at a time; this keeps concurrent signups from racing
@@ -45,6 +48,7 @@ class User:
     email: str
     team_id: str | None
     created_at: str
+    phone: str | None = None
 
 
 # =============================================================================================================
@@ -104,11 +108,14 @@ def init_db() -> None:
             token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at BIGINT NOT NULL)""")
         cur.execute(f"""CREATE TABLE IF NOT EXISTS auth_attempts (
             id {pk}, key TEXT NOT NULL, ts BIGINT NOT NULL)""")
+        cur.execute(f"""CREATE TABLE IF NOT EXISTS login_codes (
+            user_id INTEGER PRIMARY KEY, code_hash TEXT NOT NULL, expires_at BIGINT NOT NULL)""")
+        cur.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_phone_idx ON users (phone)")
 
 
 # Columns added after the first release. `CREATE TABLE IF NOT EXISTS` never alters an existing table, so a database
 # created by an older version (e.g. the live Postgres one) is upgraded here, once, the first time it is opened.
-_LATER_COLUMNS = ("recovery_hash", "recovery_salt")
+_LATER_COLUMNS = ("recovery_hash", "recovery_salt", "phone")
 
 
 def _add_missing_columns(conn) -> None:
@@ -168,18 +175,63 @@ def validate_team_id(team_id: str | None) -> str | None:
     return t
 
 
+def normalize_phone(raw: str | None) -> str | None:
+    """'054-123 4567' -> '+972541234567'. Empty -> None. Raises AuthError if it can't be a phone number."""
+    t = re.sub(r"[\s\-().]", "", raw or "")
+    if not t:
+        return None
+    if t.startswith("00"):
+        t = "+" + t[2:]
+    if t.startswith("0"):
+        t = DEFAULT_COUNTRY_CODE + t[1:]
+    elif not t.startswith("+"):
+        raise AuthError("Phone numbers need the country code, e.g. +972 54 123 4567.")
+    if not re.fullmatch(r"\+\d{8,15}", t):
+        raise AuthError("That doesn't look like a valid phone number.")
+    return t
+
+
+def looks_like_phone(identifier: str) -> bool:
+    return "@" not in (identifier or "") and bool(re.search(r"\d", identifier or ""))
+
+
+def _identifier(identifier: str) -> tuple:
+    """('email'|'phone', normalised value). A bad phone number just won't match any account."""
+    ident = (identifier or "").strip()
+    if looks_like_phone(ident):
+        try:
+            return "phone", normalize_phone(ident) or ""
+        except AuthError:
+            return "phone", ""
+    return "email", normalize_email(ident)
+
+
 # =============================================================================================================
 # Public API
 # =============================================================================================================
 def _row_to_user(row) -> User:
-    return User(id=row[0], email=row[1], team_id=row[2], created_at=str(row[3]))
+    return User(id=row[0], email=row[1], team_id=row[2], created_at=str(row[3]), phone=row[4] if len(row) > 4 else None)
 
 
 def get_user_by_email(email: str) -> User | None:
     email = normalize_email(email)
     with _connect() as (conn, ph):
         cur = conn.cursor()
-        cur.execute(f"SELECT id, email, team_id, created_at FROM users WHERE email = {ph}", (email,))
+        cur.execute(f"SELECT id, email, team_id, created_at, phone FROM users WHERE email = {ph}", (email,))
+        row = cur.fetchone()
+    return _row_to_user(row) if row else None
+
+
+def get_user_by_identifier(identifier: str) -> User | None:
+    """Look an account up by email OR phone number."""
+    kind, val = _identifier(identifier)
+    if not val:
+        return None
+    if kind == "email":
+        return get_user_by_email(val)
+    with _connect() as (conn, ph):
+        cur = conn.cursor()
+        cur.execute(f"SELECT id, email, team_id, created_at, phone FROM users WHERE phone = {ph}", (val,))
         row = cur.fetchone()
     return _row_to_user(row) if row else None
 
@@ -187,7 +239,7 @@ def get_user_by_email(email: str) -> User | None:
 def get_user_by_id(user_id: int) -> User | None:
     with _connect() as (conn, ph):
         cur = conn.cursor()
-        cur.execute(f"SELECT id, email, team_id, created_at FROM users WHERE id = {ph}", (user_id,))
+        cur.execute(f"SELECT id, email, team_id, created_at, phone FROM users WHERE id = {ph}", (user_id,))
         row = cur.fetchone()
     return _row_to_user(row) if row else None
 
@@ -283,37 +335,52 @@ def end_all_sessions(user_id: int) -> None:
         conn.cursor().execute(f"DELETE FROM sessions WHERE user_id = {ph}", (user_id,))
 
 
-def create_user(email: str, password: str, team_id: str | None = None) -> User:
-    """Sign up a new account. Raises AuthError for bad input or an email already in use."""
+def create_user(email: str, password: str, team_id: str | None = None, phone: str | None = None) -> User:
+    """Sign up a new account. Raises AuthError for bad input or an email / phone already in use."""
     email = normalize_email(email)
     validate_email(email)
     validate_password(password)
     team_id = validate_team_id(team_id)
+    phone = normalize_phone(phone)
     if get_user_by_email(email) is not None:
         raise AuthError("An account with that email already exists. Try logging in instead.")
+    if phone and get_user_by_identifier(phone) is not None:
+        raise AuthError("An account with that phone number already exists. Try logging in instead.")
     pw_hash, salt = _hash_password(password)
     with _connect() as (conn, ph):
         cur = conn.cursor()
-        cur.execute(f"INSERT INTO users (email, password_hash, salt, team_id) VALUES ({ph}, {ph}, {ph}, {ph})",
-                   (email, pw_hash, salt, team_id))
+        cur.execute(f"INSERT INTO users (email, password_hash, salt, team_id, phone) VALUES ({ph}, {ph}, {ph}, {ph}, {ph})",
+                   (email, pw_hash, salt, team_id, phone))
     return get_user_by_email(email)
 
 
-def authenticate(email: str, password: str) -> User:
-    """Log in. Raises AuthError (a single generic message, so a bad guess can't tell email vs password apart)."""
-    email = normalize_email(email)
-    key = "login:" + email
+def authenticate(identifier: str, password: str) -> User:
+    """Log in with email OR phone number + password. Raises AuthError (one generic message, so a bad guess can't
+    tell which part was wrong)."""
+    kind, val = _identifier(identifier)
+    key = "login:" + val
     _check_rate_limit(key)
     with _connect() as (conn, ph):
         cur = conn.cursor()
-        cur.execute(f"SELECT id, email, team_id, created_at, password_hash, salt FROM users WHERE email = {ph}",
-                   (email,))
-        row = cur.fetchone()
-    if row is None or not _verify_password(password, row[4], row[5]):
+        cur.execute(f"SELECT id, email, team_id, created_at, phone, password_hash, salt FROM users WHERE {kind} = {ph}", (val,))
+        row = cur.fetchone() if val else None
+    if row is None or not _verify_password(password, row[5], row[6]):
         _record_failure(key)
-        raise AuthError("Incorrect email or password.")
+        raise AuthError("Incorrect email/phone or password.")
     _clear_failures(key)
-    return User(id=row[0], email=row[1], team_id=row[2], created_at=str(row[3]))
+    return User(id=row[0], email=row[1], team_id=row[2], created_at=str(row[3]), phone=row[4])
+
+
+def set_phone(user_id: int, phone: str | None) -> str | None:
+    """Add, change or clear (empty) the phone number on an account."""
+    phone = normalize_phone(phone)
+    if phone:
+        other = get_user_by_identifier(phone)
+        if other is not None and other.id != user_id:
+            raise AuthError("Another account already uses that phone number.")
+    with _connect() as (conn, ph):
+        conn.cursor().execute(f"UPDATE users SET phone = {ph} WHERE id = {ph}", (phone, user_id))
+    return phone
 
 
 def set_team_id(user_id: int, team_id: str | None) -> str | None:
@@ -386,14 +453,14 @@ def has_recovery_code(user_id: int) -> bool:
 def reset_password_with_code(email: str, code: str, new_password: str) -> str:
     """Forgot-password reset. Returns the NEW recovery code (the used one stops working). A wrong email, a wrong
     code and an account with no code all give the same generic error, like login does."""
-    generic = AuthError("Incorrect email or recovery code.")
-    email = normalize_email(email)
-    key = "reset:" + email
+    generic = AuthError("Incorrect email/phone or recovery code.")
+    kind, val = _identifier(email)
+    key = "reset:" + val
     _check_rate_limit(key)
     with _connect() as (conn, ph):
         cur = conn.cursor()
-        cur.execute(f"SELECT id, recovery_hash, recovery_salt FROM users WHERE email = {ph}", (email,))
-        row = cur.fetchone()
+        cur.execute(f"SELECT id, recovery_hash, recovery_salt FROM users WHERE {kind} = {ph}", (val,))
+        row = cur.fetchone() if val else None
     if row is None or not row[1] or not row[2]:
         _record_failure(key)
         raise generic
@@ -408,6 +475,81 @@ def reset_password_with_code(email: str, code: str, new_password: str) -> str:
                               (new_hash, new_salt, row[0]))
     end_all_sessions(row[0])
     return generate_recovery_code(row[0])
+
+
+# =============================================================================================================
+# One-time login codes, sent by email or text. 6 digits, valid CODE_MINUTES, single use, stored only as a hash, and
+# limited both on requests (so nobody can spam an inbox) and on wrong guesses.
+# =============================================================================================================
+def _code_hash(user_id: int, code: str) -> str:
+    return hashlib.sha256(f"{user_id}:{''.join(str(code or '').split())}".encode()).hexdigest()
+
+
+def code_channels() -> list:
+    """Delivery channels that are set up on this site: subset of ['email', 'sms'] (empty = code login unavailable)."""
+    return notify.channels()
+
+
+def request_login_code(identifier: str, channel: str) -> None:
+    """Send a one-time code to the account's email or phone. Replies the same way whether or not the account exists
+    (nobody can probe which emails/numbers are registered). Raises AuthError only for unusable requests."""
+    if channel not in code_channels():
+        raise AuthError("Sending codes by " + ("text message" if channel == "sms" else "email") + " isn't set up on this site yet.")
+    _kind, val = _identifier(identifier)
+    key = "otpreq:" + (val or "none")
+    _check_rate_limit(key)
+    _record_failure(key)                                         # counts requests too: at most 5 per 15 minutes
+    user = get_user_by_identifier(identifier)
+    if user is None or (channel == "sms" and not user.phone):
+        return
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    with _connect() as (conn, ph):
+        cur = conn.cursor()
+        cur.execute(f"DELETE FROM login_codes WHERE user_id = {ph}", (user.id,))
+        cur.execute(f"INSERT INTO login_codes (user_id, code_hash, expires_at) VALUES ({ph}, {ph}, {ph})",
+                    (user.id, _code_hash(user.id, code), _now() + CODE_MINUTES * 60))
+    text = f"Your Ori's AI FPL manager code is {code}. It expires in {CODE_MINUTES} minutes. Didn't ask for it? Ignore this."
+    try:
+        if channel == "sms":
+            notify.send_sms(user.phone, text)
+        else:
+            notify.send_email(user.email, "Your sign-in code", text)
+    except notify.NotifyError as e:
+        raise AuthError(str(e)) from e
+
+
+def verify_login_code(identifier: str, code: str) -> User:
+    """Check a one-time code (single use). Wrong, expired and unknown all give the same message."""
+    generic = AuthError("That code is wrong or has expired. Request a new one.")
+    _kind, val = _identifier(identifier)
+    key = "otp:" + (val or "none")
+    _check_rate_limit(key)
+    user = get_user_by_identifier(identifier)
+    ok = False
+    if user is not None:
+        with _connect() as (conn, ph):
+            cur = conn.cursor()
+            cur.execute(f"SELECT code_hash, expires_at FROM login_codes WHERE user_id = {ph}", (user.id,))
+            row = cur.fetchone()
+        ok = bool(row and row[1] > _now() and secrets.compare_digest(row[0], _code_hash(user.id, code)))
+    if not ok:
+        _record_failure(key)
+        raise generic
+    with _connect() as (conn, ph):
+        conn.cursor().execute(f"DELETE FROM login_codes WHERE user_id = {ph}", (user.id,))
+    _clear_failures(key)
+    return user
+
+
+def reset_password_with_emailed_code(identifier: str, code: str, new_password: str) -> None:
+    """Forgot-password via a code sent by email/text: prove the code, then set the new password."""
+    validate_password(new_password)
+    user = verify_login_code(identifier, code)
+    new_hash, new_salt = _hash_password(new_password)
+    with _connect() as (conn, ph):
+        conn.cursor().execute(f"UPDATE users SET password_hash = {ph}, salt = {ph} WHERE id = {ph}",
+                              (new_hash, new_salt, user.id))
+    end_all_sessions(user.id)
 
 
 def verify_password(user_id: int, password: str) -> None:
@@ -429,3 +571,4 @@ def delete_account(user_id: int) -> None:
         cur = conn.cursor()
         cur.execute(f"DELETE FROM users WHERE id = {ph}", (user_id,))
         cur.execute(f"DELETE FROM sessions WHERE user_id = {ph}", (user_id,))
+        cur.execute(f"DELETE FROM login_codes WHERE user_id = {ph}", (user_id,))
