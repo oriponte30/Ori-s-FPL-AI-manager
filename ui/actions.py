@@ -23,7 +23,7 @@ DEFAULTS = dict(
     horizon=C.DEFAULT_HORIZON, half_life=C.DEFAULT_HALF_LIFE, min_value=96.0, db_limit=24, run_counter=0,
     gate_enabled=True, gate_horizon=C.GATE_HORIZON, gate_min_gain=C.GATE_MIN_GAIN, gate_flex=C.GATE_FLEX_BASE,
     user=None, auth_error=None, pending_cookie=None, session_token=None, is_draft=False, recovery_notice=None, reset_result=None,
-    otp_pending=None,
+    otp_pending=None, phone_nudge_hidden=False,
 )
 
 
@@ -140,8 +140,37 @@ def _finish_login(user):
     st.rerun()
 
 
+def log_in_with_google(email: str):
+    """Called once Google has confirmed who this is (st.user). Any existing account with that email is reused."""
+    try:
+        user = auth.get_or_create_user_by_email(email)
+    except auth.AuthError as e:
+        st.session_state.auth_error = ("login", str(e))
+        return
+    _finish_login(user)
+
+
+def add_phone_now():
+    """The one-line 'add your phone' prompt shown to accounts that have none."""
+    ss = st.session_state
+    try:
+        phone = auth.set_phone(ss.user.id, ss.get("nudge_phone"))
+    except auth.AuthError as e:
+        ss.auth_error = ("nudge", str(e))
+        return
+    if not phone:
+        ss.auth_error = ("nudge", "Enter a phone number, e.g. 054 123 4567.")
+        return
+    ss.user.phone, ss.auth_error = phone, None
+    flash("Phone added - you can now log in with it.", "📱")
+
+
+def dismiss_phone_nudge():
+    st.session_state.phone_nudge_hidden = True
+
+
 def _start_session(user):
-    """Remember this browser for a month (cookie holds a random token; the database holds only its hash)."""
+    """Remember this browser for three months (cookie holds a random token; the database holds only its hash)."""
     ss = st.session_state
     try:
         ss.session_token = auth.create_session(user.id)
@@ -182,6 +211,11 @@ def log_out():
     ss.is_draft = False
     ss.recovery_notice = ss.reset_result = None
     flash("Logged out.", "👋")
+    try:
+        if st.user.is_logged_in:                     # also drop the Google sign-in, or the login screen would let it straight back in
+            st.logout()
+    except Exception:                                # noqa: BLE001 - Google sign-in isn't configured
+        pass
     st.rerun()                                      # jump straight to the login screen instead of a half-torn-down app
 
 
