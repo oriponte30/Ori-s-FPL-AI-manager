@@ -1,4 +1,4 @@
-"""The app's screens. Each function renders one page; callbacks live in actions.py."""
+  """The app's screens. Each function renders one page; callbacks live in actions.py."""
 from __future__ import annotations
 
 from collections import Counter
@@ -86,6 +86,9 @@ def squad_page(out, players, horizon):
                 "🚑 doubtful/injured · 🔥/❄️ form hotter/colder than the season · C/V captain/vice.</div>",
                 unsafe_allow_html=True)
 
+    if complete and not ss.is_draft:
+        _moves_checklist(sq, players, out)
+
     with st.expander("📋 Squad table (xP by gameweek)"):
         t = players.loc[sq.ids].copy()
         t["order"] = [sq.info[i]["order"] for i in t.index]
@@ -98,6 +101,42 @@ def squad_page(out, players, horizon):
         show["Next"] = t["next_opponent"]
         show["xP GW+0"] = show["xP GW+0"].round(1)
         st.dataframe(show, hide_index=True)
+
+
+def moves_text(sq, players, next_gw) -> list:
+    """Plain-text steps to copy this squad onto the official FPL site (the app itself is read-only)."""
+    steps = []
+    outs = [i for i in sq.baseline_ids if i not in sq.ids]
+    ins = [i for i in sq.ids if i not in sq.baseline_ids]
+    if outs and len(outs) == len(ins):
+        for o, n in decision.pair_transfers(players, outs, ins, bank=None, selling=None):
+            steps.append(f"Transfer: sell {players.at[o, 'web_name']} ({players.at[o, 'team_short']}) → "
+                         f"buy {players.at[n, 'web_name']} ({players.at[n, 'team_short']}, £{players.at[n, 'now_cost']:.1f}m)")
+        hit = sq.hit_cost()
+        steps.append(f"That is {len(outs)} transfer(s) with {sq.free_left} free" + (f" → a −{hit} point hit." if hit else " → no hit."))
+    if sq.active_chip:
+        steps.append(f"Play chip: {C.CHIP_NAMES[sq.active_chip]} (choose it on the Transfers page before confirming)")
+    cap = next((i for i, v in sq.info.items() if v["is_cap"]), None)
+    vice = next((i for i, v in sq.info.items() if v["is_vice"]), None)
+    if cap is not None:
+        steps.append(f"Captain: {players.at[cap, 'web_name']}" + (f", vice: {players.at[vice, 'web_name']}" if vice is not None else ""))
+    xi = sorted((v["order"], i) for i, v in sq.info.items())
+    steps.append("Starting XI: " + ", ".join(players.at[i, "web_name"] for o, i in xi if o <= 11))
+    steps.append("Bench (in order): " + ", ".join(players.at[i, "web_name"] for o, i in xi if o > 11))
+    return steps
+
+
+def _moves_checklist(sq, players, out):
+    with st.expander("📝 Moves checklist — apply this on the official FPL site"):
+        st.caption("This app only reads your team; it can't change it. Make these changes on the FPL site before the deadline.")
+        steps = moves_text(sq, players, out.next_gw)
+        for n, t in enumerate(steps, 1):
+            st.markdown(f"{n}. {t}")
+        st.code("\n".join(f"{n}. {t}" for n, t in enumerate(steps, 1)), language=None)
+        try:
+            st.link_button("Open the FPL transfers page ↗", "https://fantasy.premierleague.com/transfers")
+        except AttributeError:
+            st.markdown("[Open the FPL transfers page ↗](https://fantasy.premierleague.com/transfers)")
 
 
 # =============================================================================================================
