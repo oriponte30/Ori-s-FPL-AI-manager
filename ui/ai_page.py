@@ -100,6 +100,13 @@ def ai_page(out, players):
     st.markdown(f"#### 🔮 AI squad for GW{nxt['gw']}")
     chips_used = ai_manager.chips_used_before(weeks, nxt["gw"] + 1)
     left = [C.CHIP_NAMES[k] for k, ok in team.chips_available(chips_used, nxt["gw"] + 1).items() if ok]
+    if results:                                                # the AI's running season total, right above its squad
+        net = [int(results[g]["net"]) for g in sorted(results)]
+        s1, s2, s3, s4 = st.columns(4)
+        s1.metric("🏆 Season points", sum(net))
+        s2.metric("Last GW", net[-1], delta=net[-1] - round(sum(net) / len(net)), help="Delta vs the AI's average week")
+        s3.metric("Best GW", max(net))
+        s4.metric("Avg per GW", f"{sum(net) / len(net):.1f}", help=f"Over {len(net)} gameweeks played")
     c1, c2, c3 = st.columns(3)
     c1.metric("Free transfers next week", nxt["ft_after"])
     c2.metric("Bank", f"£{nxt['bank']:.1f}m")
