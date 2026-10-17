@@ -195,7 +195,7 @@ class World:
                 expected_goals_conceded=f"{s['expected_goals_conceded']:.2f}",
                 selected_by_percent=f"{min(60, r.quality * 8):.1f}", form=f"{s['total_points'] / max(1, self.next_gw - 1):.1f}",
                 ep_next=f"{max(0.5, s['total_points'] / max(1, self.next_gw - 1) * 0.9):.1f}", ep_this="0",
-                transfers_in_event=int(r.id % 500), transfers_out_event=int(r.id % 300),
+                transfers_in_event=int((r.id * 7919) % 400) * 1500, transfers_out_event=int((r.id * 104729) % 300) * 1500,
                 penalties_order=1 if (r.element_type == 4 and r.start_p > 0.9 and r.quality > 1.2) else None,
                 corners_and_indirect_freekicks_order=1 if (r.element_type == 3 and r.start_p > 0.9 and r.id % 4 == 0) else None,
                 direct_freekicks_order=None))
