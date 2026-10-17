@@ -40,18 +40,18 @@ APP_CSS = f"""
 .rating .cap {{ color: #5d6d7e; font-size: 13px; }}
 
 /* ---------- pitch ---------- */
-.st-key-pitch {{ background-color: #3b823e; background-image: repeating-linear-gradient(0deg, transparent, transparent 9%, rgba(0,0,0,0.07) 9%, rgba(0,0,0,0.07) 18%); border: 4px solid #fff; border-radius: 12px; padding: 34px 8px 14px; position: relative; overflow: hidden; box-shadow: 0 14px 28px rgba(0,0,0,.4); margin-bottom: 20px; gap: .6rem; }}
-.st-key-pitch > div {{ position: relative; z-index: 2; }}
-.st-key-pitch [data-testid="stElementContainer"]:has(.pitch-lines) {{ position: absolute !important; inset: 0; z-index: 1 !important; pointer-events: none; height: 100% !important; }}
+[class*="st-key-pitch"] {{ background-color: #3b823e; background-image: repeating-linear-gradient(0deg, transparent, transparent 9%, rgba(0,0,0,0.07) 9%, rgba(0,0,0,0.07) 18%); border: 4px solid #fff; border-radius: 12px; padding: 34px 8px 14px; position: relative; overflow: hidden; box-shadow: 0 14px 28px rgba(0,0,0,.4); margin-bottom: 20px; gap: .6rem; }}
+[class*="st-key-pitch"] > div {{ position: relative; z-index: 2; }}
+[class*="st-key-pitch"] [data-testid="stElementContainer"]:has(.pitch-lines) {{ position: absolute !important; inset: 0; z-index: 1 !important; pointer-events: none; height: 100% !important; }}
 .pitch-lines div {{ position: absolute; border: 4px solid rgba(255,255,255,.85); pointer-events: none; }}
 .pl-half {{ top: 0; left: 0; right: 0; height: 0; border-width: 4px 0 0 0 !important; }}
 .pl-circle {{ top: -70px; left: calc(50% - 70px); width: 140px; height: 140px; border-radius: 50%; }}
 .pl-box {{ bottom: 0; left: 20%; right: 20%; height: 30%; border-bottom: none !important; }}
 .pl-goal {{ bottom: 0; left: 35%; right: 35%; height: 11%; border-bottom: none !important; }}
-.st-key-pitch [data-testid="stHorizontalBlock"] {{ align-items: stretch; justify-content: center; }}
+[class*="st-key-pitch"] [data-testid="stHorizontalBlock"] {{ align-items: stretch; justify-content: center; }}
 
 /* ---------- bench ---------- */
-.st-key-bench {{ background: rgba(15,20,25,.93); border: 2px dashed #00ff85; border-radius: 15px; padding: 14px 10px 12px; box-shadow: 0 10px 30px rgba(0,0,0,.45); margin-bottom: 20px; }}
+[class*="st-key-bench"] {{ background: rgba(15,20,25,.93); border: 2px dashed #00ff85; border-radius: 15px; padding: 14px 10px 12px; box-shadow: 0 10px 30px rgba(0,0,0,.45); margin-bottom: 20px; }}
 .bench-title {{ color: #fff; text-align: center; margin: 0 0 6px; font-size: 1.2rem; font-weight: 900; letter-spacing: 2px; }}
 
 /* ---------- click-through cards: the real Streamlit button is stretched invisibly over the card ---------- */
@@ -70,7 +70,7 @@ APP_CSS = f"""
 .pcard.source {{ border-color: #00ff85; background: rgba(0,255,133,.28); }}
 .pimg {{ position: relative; width: 62px; height: 66px; display: flex; align-items: flex-end; justify-content: center; }}
 .pimg img.shirt {{ width: 60px; height: auto; display: block; margin: 0 auto; }}
-.face {{ position: relative; width: 66px; height: 66px; border-radius: 50%; background-color: #e6ebf1; background-image: var(--faces, none), url("{SILHOUETTE}"); background-position: var(--fpos, center), center; background-size: var(--fsize, auto), 80%; background-repeat: no-repeat; overflow: hidden; border: 2px solid #fff; box-sizing: border-box; flex: none; }}
+.face {{ position: relative; width: 66px; height: 66px; border-radius: 50%; background-color: #e6ebf1; background-image: url("{SILHOUETTE}"); background-position: center; background-size: 80%; background-repeat: no-repeat; overflow: hidden; border: 2px solid #fff; box-sizing: border-box; flex: none; }}
 .face.big {{ width: 92px; height: 92px; border-color: #00ff85; }}
 .badge {{ position: absolute; top: -4px; right: -8px; min-width: 20px; height: 20px; border-radius: 50%; background: #111; color: #fff; font-size: 11px; font-weight: 900; display: flex; align-items: center; justify-content: center; border: 2px solid #00ff85; padding: 0 2px; box-sizing: border-box; }}
 .badge.v {{ border-color: #bbb; }}
@@ -93,19 +93,46 @@ APP_CSS = f"""
 .bd-row {{ display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 3px 0; }}
 .bd-row .nm {{ width: 108px; color: #cfd8e3 !important; }} .bd-row .val {{ width: 46px; text-align: right; font-weight: 800; }}
 .bd-row .bar {{ flex: 1; height: 8px; background: #26303a; border-radius: 6px; overflow: hidden; }} .bd-row .bar > div {{ height: 100%; background: #00ff85; }} .bd-row .bar > div.neg {{ background: #ff7043; }}
-.transfer-row {{ display: flex; align-items: center; gap: 10px; background: rgba(15,20,25,.9); padding: 8px 12px; border-radius: 10px; border: 1px solid #444; color: #fff; min-height: 56px; flex-wrap: wrap; }}
-.transfer-row * {{ color: #fff; }}
-.transfer-row .delta {{ flex-basis: 100%; margin-left: 50px; font-weight: 800; font-size: 13px; color: #00ff85 !important; }}
-.transfer-row .face {{ width: 40px; height: 40px; border-width: 1px; }}
+.transfer-row {{ display: flex; align-items: center; gap: 12px; background: rgba(255,255,255,.92); padding: 10px 14px; border-radius: 14px; border: 1px solid #e3e8ee; border-left: 6px solid #b2bec3; box-shadow: 0 3px 10px rgba(0,0,0,.08); min-height: 60px; flex-wrap: wrap; color: #1b2733; transition: all .15s ease; }}
+.transfer-row.out {{ border-left-color: #e74c3c; background: linear-gradient(90deg, rgba(231,76,60,.16), rgba(255,255,255,.93) 60%); }}
+.transfer-row.in {{ border-left-color: #27ae60; background: linear-gradient(90deg, rgba(46,204,113,.20), rgba(255,255,255,.93) 60%); }}
+.transfer-row .tag {{ font-weight: 900; font-size: 12px; letter-spacing: 1px; padding: 2px 9px; border-radius: 999px; color: #fff; background: #e74c3c; }}
+.transfer-row.in .tag {{ background: #27ae60; }}
+.transfer-row .tname {{ font-weight: 800; font-size: 16px; color: #1b2733; }}
+.transfer-row .tprice {{ color: #636e72; font-weight: 600; margin-left: 4px; }}
+.transfer-row .delta {{ flex-basis: 100%; margin-left: 58px; font-weight: 800; font-size: 13px; color: #1e8449; }}
+.transfer-row .face {{ width: 44px; height: 44px; border-width: 1px; }}
+[class*="st-key-card_tr_"]:hover .transfer-row {{ box-shadow: 0 6px 18px rgba(0,0,0,.18); transform: translateY(-1px); border-color: #00c46a; }}
+.tdo, .twait {{ border-radius: 14px; padding: 12px 16px; font-size: 17px; font-weight: 700; margin: 4px 0 2px; font-family: 'Segoe UI', Tahoma, sans-serif; }}
+.tdo {{ background: #e3f8ec; border: 2px solid #27ae60; color: #14532d; }}
+.twait {{ background: #fff3cd; border: 2px solid #f0a500; color: #5c4300; font-size: 18px; }}
+.twait b, .tdo b {{ font-weight: 900; }}
+.verdict {{ border-radius: 18px; padding: 18px 22px; margin: 8px 0 14px; display: flex; gap: 18px; align-items: center; color: #1b2733; box-shadow: 0 6px 20px rgba(0,0,0,.10); font-family: 'Segoe UI', Tahoma, sans-serif; }}
+.verdict .vicon {{ font-size: 44px; line-height: 1; }}
+.verdict .vtitle {{ font-size: 27px; font-weight: 900; line-height: 1.15; }}
+.verdict .vsub {{ font-size: 15px; color: #44525f; margin-top: 5px; }}
+.verdict.go {{ background: linear-gradient(90deg, rgba(46,204,113,.38), rgba(255,255,255,.94)); border: 2px solid #27ae60; }}
+.verdict.roll {{ background: linear-gradient(90deg, rgba(52,152,219,.34), rgba(255,255,255,.94)); border: 2px solid #2e86de; }}
+.verdict.mixed {{ background: linear-gradient(90deg, rgba(240,165,0,.38), rgba(255,255,255,.94)); border: 2px solid #f0a500; }}
+.verdict.neutral {{ background: rgba(255,255,255,.94); border: 2px solid #b2bec3; }}
+.ptw {{ overflow-x: auto; border-radius: 16px; background: rgba(255,255,255,.92); border: 1px solid #e3e8ee; box-shadow: 0 4px 16px rgba(0,0,0,.07); margin: 6px 0 14px; }}
+.ptable {{ width: 100%; border-collapse: collapse; font-family: 'Segoe UI', Tahoma, sans-serif; font-size: 14px; color: #1b2733; }}
+.ptable th {{ text-align: left; padding: 10px 14px; font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: #fff; background: linear-gradient(90deg, #e74c3c, #ff7b6b); white-space: nowrap; }}
+.ptable th.num, .ptable td.num {{ text-align: right; font-variant-numeric: tabular-nums; }}
+.ptable td {{ padding: 9px 14px; border-top: 1px solid #eef2f7; }}
+.ptable tbody tr:nth-child(even) td {{ background: rgba(0,0,0,.025); }}
+.ptable tbody tr.me td {{ background: rgba(46,204,113,.20); font-weight: 800; }}
+.ptable tbody tr.ai td {{ background: rgba(52,152,219,.16); font-weight: 800; }}
+.ptable .pos {{ color: #1e8449; font-weight: 800; }} .ptable .neg {{ color: #c0392b; font-weight: 800; }}
 .legend {{ color: #5d6d7e; font-size: 13px; margin: 2px 0 10px; }}
 
 /* ---------- small screens ---------- */
 @media (max-width: 700px) {{
   .block-container {{ padding-left: .6rem; padding-right: .6rem; }}
   .top-card {{ padding: 12px 14px; }} .top-card h1 {{ font-size: 1.5rem; }} .top-card .stats {{ text-align: left; }}
-  .st-key-pitch, .st-key-bench {{ padding-left: 2px; padding-right: 2px; }}
-  .st-key-pitch [data-testid="stHorizontalBlock"], .st-key-bench [data-testid="stHorizontalBlock"] {{ flex-wrap: nowrap !important; gap: 2px !important; }}
-  .st-key-pitch [data-testid="stColumn"], .st-key-bench [data-testid="stColumn"] {{ min-width: 0 !important; width: auto !important; flex: 1 1 0 !important; }}
+  [class*="st-key-pitch"], [class*="st-key-bench"] {{ padding-left: 2px; padding-right: 2px; }}
+  [class*="st-key-pitch"] [data-testid="stHorizontalBlock"], [class*="st-key-bench"] [data-testid="stHorizontalBlock"] {{ flex-wrap: nowrap !important; gap: 2px !important; }}
+  [class*="st-key-pitch"] [data-testid="stColumn"], [class*="st-key-bench"] [data-testid="stColumn"] {{ min-width: 0 !important; width: auto !important; flex: 1 1 0 !important; }}
   .pimg {{ width: 40px; height: 44px; }} .pimg img.shirt {{ width: 40px; }} .face {{ width: 46px; height: 46px; }}
   .pname {{ font-size: 10px; padding: 1px 4px; }} .pstat {{ font-size: 9.5px; padding: 1px 3px; }} .popp {{ font-size: 9px; padding: 1px 3px; }}
   .badge {{ min-width: 16px; height: 16px; font-size: 9px; right: -4px; }}
