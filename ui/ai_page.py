@@ -8,6 +8,7 @@ from core import ai_manager, auth, team
 from core import config as C
 
 from . import data
+from .components import draw_readonly_squad
 
 POS_ORDER = {"GKP": 0, "DEF": 1, "MID": 2, "FWD": 3}
 
@@ -102,7 +103,11 @@ def ai_page(out, players):
     c1.metric("Free transfers next week", nxt["ft_after"])
     c2.metric("Bank", f"£{nxt['bank']:.1f}m")
     c3.metric("Chip this week", C.CHIP_NAMES.get(nxt["chip"], "—"))
-    st.dataframe(_squad_table(players, nxt), hide_index=True, width="stretch")
+    draw_readonly_squad(nxt["info"], players)
+    st.markdown("<div class='legend'>Cards show £ price · xP = expected points next gameweek · C/V captain/vice. "
+                "A Free Hit squad is the one-week team that is actually played.</div>", unsafe_allow_html=True)
+    with st.expander("📋 Squad table"):
+        st.dataframe(_squad_table(players, nxt), hide_index=True, width="stretch")
     st.markdown(nxt["reason"])
     st.caption("Chips still available this half-season: " + (", ".join(left) or "none") + ". The squad can still change until "
                "the deadline as team news arrives.")
