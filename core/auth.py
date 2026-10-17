@@ -21,6 +21,7 @@ import re
 import secrets
 import sqlite3
 import threading
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 
@@ -98,6 +99,11 @@ def init_db() -> None:
                 team_id TEXT, created_at {ts}
             )""")
         _add_missing_columns(conn)
+        cur = conn.cursor()
+        cur.execute(f"""CREATE TABLE IF NOT EXISTS sessions (
+            token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at BIGINT NOT NULL)""")
+        cur.execute(f"""CREATE TABLE IF NOT EXISTS auth_attempts (
+            id {pk}, key TEXT NOT NULL, ts BIGINT NOT NULL)""")
 
 
 # Columns added after the first release. `CREATE TABLE IF NOT EXISTS` never alters an existing table, so a database
@@ -186,6 +192,97 @@ def get_user_by_id(user_id: int) -> User | None:
     return _row_to_user(row) if row else None
 
 
+def list_linked_users(limit: int = 60) -> list:
+    """Accounts that linked a real FPL team ID: [(user_id, email, team_id)] (used by the Beat-the-AI league)."""
+    with _connect() as (conn, ph):
+        cur = conn.cursor()
+        cur.execute(f"SELECT id, email, team_id FROM users WHERE team_id IS NOT NULL AND team_id <> '' "
+                    f"ORDER BY id LIMIT {int(limit)}")
+        return [(int(r[0]), r[1], r[2]) for r in cur.fetchall()]
+
+
+def display_name(email: str) -> str:
+    """Public nickname for a leaderboard: first two letters of the email name + stars (never the full address)."""
+    local = (email or "").split("@")[0]
+    return (local[:2] + "***") if len(local) > 2 else (local[:1] + "***")
+
+
+# =============================================================================================================
+# Rate limiting: too many wrong guesses for the same email (or account) lock further guesses for a few minutes.
+# Counted in the database so it holds across restarts and across every server process.
+# =============================================================================================================
+MAX_FAILURES = 5
+LOCKOUT_SECONDS = 15 * 60
+
+
+def _now() -> int:
+    return int(time.time())
+
+
+def _check_rate_limit(key: str) -> None:
+    with _connect() as (conn, ph):
+        cur = conn.cursor()
+        cur.execute(f"SELECT COUNT(*) FROM auth_attempts WHERE key = {ph} AND ts > {ph}", (key, _now() - LOCKOUT_SECONDS))
+        n = cur.fetchone()[0]
+    if n >= MAX_FAILURES:
+        raise AuthError("Too many failed attempts. Please wait about 15 minutes and try again.")
+
+
+def _record_failure(key: str) -> None:
+    with _connect() as (conn, ph):
+        cur = conn.cursor()
+        cur.execute(f"DELETE FROM auth_attempts WHERE ts < {ph}", (_now() - LOCKOUT_SECONDS,))
+        cur.execute(f"INSERT INTO auth_attempts (key, ts) VALUES ({ph}, {ph})", (key, _now()))
+
+
+def _clear_failures(key: str) -> None:
+    with _connect() as (conn, ph):
+        conn.cursor().execute(f"DELETE FROM auth_attempts WHERE key = {ph}", (key,))
+
+
+# =============================================================================================================
+# "Stay logged in": a random token kept in a browser cookie. Only its SHA-256 hash is stored, so a leaked database
+# can't be used to sign in. Tokens expire, and all of an account's tokens are revoked when its password changes.
+# =============================================================================================================
+SESSION_DAYS = 30
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def create_session(user_id: int, days: int = SESSION_DAYS) -> str:
+    token = secrets.token_urlsafe(32)
+    with _connect() as (conn, ph):
+        cur = conn.cursor()
+        cur.execute(f"DELETE FROM sessions WHERE expires_at < {ph}", (_now(),))
+        cur.execute(f"INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ({ph}, {ph}, {ph})",
+                    (_token_hash(token), user_id, _now() + days * 86400))
+    return token
+
+
+def user_from_session(token: str | None) -> User | None:
+    if not token or not isinstance(token, str) or len(token) > 200:
+        return None
+    with _connect() as (conn, ph):
+        cur = conn.cursor()
+        cur.execute(f"SELECT user_id FROM sessions WHERE token_hash = {ph} AND expires_at > {ph}",
+                    (_token_hash(token), _now()))
+        row = cur.fetchone()
+    return get_user_by_id(row[0]) if row else None
+
+
+def end_session(token: str | None) -> None:
+    if token:
+        with _connect() as (conn, ph):
+            conn.cursor().execute(f"DELETE FROM sessions WHERE token_hash = {ph}", (_token_hash(token),))
+
+
+def end_all_sessions(user_id: int) -> None:
+    with _connect() as (conn, ph):
+        conn.cursor().execute(f"DELETE FROM sessions WHERE user_id = {ph}", (user_id,))
+
+
 def create_user(email: str, password: str, team_id: str | None = None) -> User:
     """Sign up a new account. Raises AuthError for bad input or an email already in use."""
     email = normalize_email(email)
@@ -205,13 +302,17 @@ def create_user(email: str, password: str, team_id: str | None = None) -> User:
 def authenticate(email: str, password: str) -> User:
     """Log in. Raises AuthError (a single generic message, so a bad guess can't tell email vs password apart)."""
     email = normalize_email(email)
+    key = "login:" + email
+    _check_rate_limit(key)
     with _connect() as (conn, ph):
         cur = conn.cursor()
         cur.execute(f"SELECT id, email, team_id, created_at, password_hash, salt FROM users WHERE email = {ph}",
                    (email,))
         row = cur.fetchone()
     if row is None or not _verify_password(password, row[4], row[5]):
+        _record_failure(key)
         raise AuthError("Incorrect email or password.")
+    _clear_failures(key)
     return User(id=row[0], email=row[1], team_id=row[2], created_at=str(row[3]))
 
 
@@ -232,13 +333,18 @@ def change_password(user_id: int, current_password: str, new_password: str) -> N
         cur = conn.cursor()
         cur.execute(f"SELECT password_hash, salt FROM users WHERE id = {ph}", (user_id,))
         pw_hash, salt = cur.fetchone()
+    key = f"pw:{user_id}"
+    _check_rate_limit(key)
     if not _verify_password(current_password, pw_hash, salt):
+        _record_failure(key)
         raise AuthError("Your current password is incorrect.")
+    _clear_failures(key)
     validate_password(new_password)
     new_hash, new_salt = _hash_password(new_password)
     with _connect() as (conn, ph):
         conn.cursor().execute(f"UPDATE users SET password_hash = {ph}, salt = {ph} WHERE id = {ph}",
                               (new_hash, new_salt, user_id))
+    end_all_sessions(user_id)                        # every other browser must sign in again with the new password
 
 
 # =============================================================================================================
@@ -282,32 +388,44 @@ def reset_password_with_code(email: str, code: str, new_password: str) -> str:
     code and an account with no code all give the same generic error, like login does."""
     generic = AuthError("Incorrect email or recovery code.")
     email = normalize_email(email)
+    key = "reset:" + email
+    _check_rate_limit(key)
     with _connect() as (conn, ph):
         cur = conn.cursor()
         cur.execute(f"SELECT id, recovery_hash, recovery_salt FROM users WHERE email = {ph}", (email,))
         row = cur.fetchone()
     if row is None or not row[1] or not row[2]:
+        _record_failure(key)
         raise generic
     if not _verify_password(_normalize_code(code), row[1], row[2]):
+        _record_failure(key)
         raise generic
+    _clear_failures(key)
     validate_password(new_password)                  # checked only after the code is proven, so it leaks nothing
     new_hash, new_salt = _hash_password(new_password)
     with _connect() as (conn, ph):
         conn.cursor().execute(f"UPDATE users SET password_hash = {ph}, salt = {ph} WHERE id = {ph}",
                               (new_hash, new_salt, row[0]))
+    end_all_sessions(row[0])
     return generate_recovery_code(row[0])
 
 
 def verify_password(user_id: int, password: str) -> None:
     """Raise AuthError unless `password` is this account's current password (for sensitive actions)."""
+    key = f"pw:{user_id}"
+    _check_rate_limit(key)
     with _connect() as (conn, ph):
         cur = conn.cursor()
         cur.execute(f"SELECT password_hash, salt FROM users WHERE id = {ph}", (user_id,))
         row = cur.fetchone()
     if row is None or not _verify_password(password or "", row[0], row[1]):
+        _record_failure(key)
         raise AuthError("Incorrect password.")
+    _clear_failures(key)
 
 
 def delete_account(user_id: int) -> None:
     with _connect() as (conn, ph):
-        conn.cursor().execute(f"DELETE FROM users WHERE id = {ph}", (user_id,))
+        cur = conn.cursor()
+        cur.execute(f"DELETE FROM users WHERE id = {ph}", (user_id,))
+        cur.execute(f"DELETE FROM sessions WHERE user_id = {ph}", (user_id,))
