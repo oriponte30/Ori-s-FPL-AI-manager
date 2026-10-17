@@ -2,6 +2,8 @@
 import os
 import tempfile
 
+os.environ.setdefault("FPL_NO_PHOTO_CHECK", "1")      # never probe the real photo server from tests
+
 from tests.fake_data import World
 from core import api, auth, config as C
 
