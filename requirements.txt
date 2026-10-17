@@ -3,9 +3,9 @@ numpy>=1.26
 pandas>=2.1
 scipy>=1.11
 requests>=2.31
+Authlib>=1.3.2          # only used by the optional "Continue with Google" button
 
 # Optional: only needed if you deploy with DATABASE_URL set to a real Postgres database (see "Accounts" in
 # README.md). Local development and SQLite use neither of these, so they're commented out by default — if you
 # switch to Postgres, uncomment (or `pip install psycopg2-binary`).
 # psycopg2-binary>=2.9
-   psycopg2-binary
