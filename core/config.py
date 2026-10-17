@@ -133,3 +133,10 @@ FACE_URLS = [
     "https://resources.premierleague.com/premierleague/photos/players/110x140/p{code}.png",
 ]
 SHIRT_URL = "https://fantasy.premierleague.com/dist/img/shirts/standard/shirt_{code}{gk}-66.webp"
+
+# ---- Chip planner (Chips page) ------------------------------------------------------------------------------------
+FH_VS_NORMAL_BARS = (14.0, 8.0)   # Free Hit must beat the BEST normal week (free transfers, hits counted) by this many xP:
+                                  # (many gameweeks left, few gameweeks left). Keeps it from being "recommended" every week.
+WC_HORIZON = 6                    # a Wildcard squad is built for this many gameweeks ahead...
+WC_DECAY = 0.9                    # ...with a later gameweek counting 90% of the one before (a normal week uses 70%)
+WC_VS_NORMAL_BARS = (28.0, 14.0)  # extra plan-score a Wildcard must add over the best normal moves to be worth it now (many / few weeks left)
