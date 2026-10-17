@@ -1,5 +1,5 @@
 """
-Ori's Elite AI FPL Manager  -  v3
+Ori's AI FPL manager  -  v3
 
 Run with:   streamlit run app.py
 
@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 
 import streamlit as st
 
-st.set_page_config(page_title="Ori's Elite AI FPL Manager", layout="wide", page_icon="⚽")
+st.set_page_config(page_title="Ori's AI FPL manager", layout="wide", page_icon="⚽")
 
 from core import api  # noqa: E402
 from core import config as C  # noqa: E402
