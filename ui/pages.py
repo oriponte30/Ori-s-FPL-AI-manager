@@ -8,14 +8,14 @@ import pandas as pd
 import streamlit as st
 
 from core import config as C
-from core import decision, optimizer, team
+from core import decision, images, optimizer, team
 from core.lineup import best_lineup, lineup_points
 from core.model import safe_xp
 from core.model import plan_scores
 from core.squad import Squad
 
 from . import actions, data
-from .components import (breakdown_html, draw_squad, esc, face_html, insight_notes, market_card, rating_card, state_icon,
+from .components import (breakdown_html, draw_squad, esc, face_html, show_table, insight_notes, market_card, rating_card, state_icon,
                          wide_button)
 
 POS_NAMES = {"GKP": "🧤 Goalkeepers", "DEF": "🛡️ Defenders", "MID": "🪄 Midfielders", "FWD": "⚔️ Forwards"}
@@ -100,7 +100,7 @@ def squad_page(out, players, horizon):
                 show[f"GW+{k - 1}"] = t[f"xp_g{k}"].round(1)
         show["Next"] = t["next_opponent"]
         show["xP GW+0"] = show["xP GW+0"].round(1)
-        st.dataframe(show, hide_index=True)
+        show_table(show)
 
 
 def moves_text(sq, players, next_gw) -> list:
@@ -273,13 +273,35 @@ def _run_gate(res, players, sq, out, pairs):
         return None
 
 
+def _verdict_banner(gate, pairs, executed, plan):
+    """The one big, unmissable answer: make transfers now, or roll the free transfer."""
+    n, m = len(executed), len(pairs) - len(executed)
+    s_ = lambda k: "" if k == 1 else "S"                                         # noqa: E731
+    if gate is None:
+        if pairs:
+            kind, icon, title = "neutral", "🧠", f"THE AI SUGGESTS {len(pairs)} TRANSFER{s_(len(pairs))}"
+            sub = "The roll-vs-transfer engine is off, so tick the moves you want below."
+        else:
+            kind, icon, title, sub = "neutral", "✅", "NO TRANSFERS NEEDED", "Your squad is already the best fit for these gameweeks."
+    elif n and not m:
+        kind, icon, title = "go", "✅", f"MAKE {n} TRANSFER{s_(n)} THIS WEEK"
+        sub = (f"The engine says the {'whole plan' if n > 1 else 'move'} is worth doing now"
+               + (f" (−{gate.hits} pts for the extra transfer{'s' if gate.hits > 4 else ''})." if gate.hits else " — no points hit."))
+    elif n and m:
+        kind, icon, title = "mixed", "🟡", f"MAKE {n} NOW · WAIT ON {m}"
+        sub = f"Do the {n} marked ✅ this week. The {m} marked ⏳ are better next week."
+    else:
+        kind, icon, title = "roll", "⏸️", "ROLL — MAKE NO TRANSFERS THIS WEEK"
+        sub = (f"Keep your free transfer (you will have {gate.ft_next} next week). "
+               f"The {len(pairs)} move{'s' if len(pairs) != 1 else ''} below are plans for later, not for this gameweek.")
+    st.markdown(f"<div class='verdict {kind}'><div class='vicon'>{icon}</div><div><div class='vtitle'>{title}</div>"
+                f"<div class='vsub'>{esc(sub)}</div></div></div>", unsafe_allow_html=True)
+
+
 def _gate_panel(g):
     ss = st.session_state
     with st.container(border=True):
-        if g.execute:
-            st.markdown(f"#### ✅ Engine verdict: EXECUTE ({len(g.transfers)} of {len(g.flags['pairs'])} transfers)")
-        else:
-            st.markdown("#### ⏸️ Engine verdict: ROLL the free transfer")
+        st.markdown("#### Why the engine decided this")
         st.markdown(g.reason)
         c1, c2, c3 = st.columns(3)
         c1.metric("Squad xP, next " + str(len(g.per_gw)) + " GWs", f"{g.current_xp:.1f}",
@@ -294,10 +316,10 @@ def _gate_panel(g):
                                                          "Flexibility (xP)": round(o.flex, 1),
                                                          "Score vs rolling": round(o.score, 1) if o.feasible else None,
                                                          "Verdict": o.status}) for o in g.options])
-            st.dataframe(opt, hide_index=True, width="stretch")
+            show_table(opt)
             gw = pd.DataFrame(g.per_gw).rename(columns={"gw": "Gameweek", "current": "Current squad",
                                                          "proposed": "Full proposal", "chosen": "After engine"})
-            st.dataframe(gw.round(1), hide_index=True, width="stretch")
+            show_table(gw.round(1))
             st.caption("Net gain = squad xP over the period minus hits, compared with your current squad. "
                        "Score adds the value of the free transfers you'd keep. Tick or untick the boxes below to override.")
 
@@ -333,13 +355,14 @@ def _normal_result(res, players, sq, out):
         with st.expander("How many transfers? (scenario comparison)"):
             tab = pd.DataFrame(plan.scenarios).rename(columns={"t": "Transfers", "hit": "Hit (pts)", "gain": "Net gain vs holding"})
             tab["Net gain vs holding"] = tab["Net gain vs holding"].round(1)
-            st.dataframe(tab[["Transfers", "Hit (pts)", "Net gain vs holding"]], hide_index=True)
+            show_table(tab[["Transfers", "Hit (pts)", "Net gain vs holding"]], signed=("Net gain vs holding",))
 
     gate = _run_gate(res, players, sq, out, pairs) if pairs else None
-    if gate is not None:
-        _gate_panel(gate)
     executed = set(gate.transfers) if gate is not None else set(pairs)
     veto_note = {(v["out"], v["inn"]): v["reason"] for v in gate.vetoes} if gate is not None else {}
+    _verdict_banner(gate, pairs, executed, plan)
+    if gate is not None:
+        _gate_panel(gate)
     gsig = "off" if gate is None else f"{st.session_state.gate_horizon}_{st.session_state.gate_min_gain}_{st.session_state.gate_flex}"
 
     keys = [f"approve_{res['run_id']}_{gsig}_{po}_{pi}" for po, pi in pairs]
@@ -353,25 +376,41 @@ def _normal_result(res, players, sq, out):
     temp_ids, temp_bank = list(base), res["base_bank"]
     sell_new = dict(sq.selling)
     n_ok = 0
+    images.warm([players.at[i, "code"] for i in list(out_df.index) + list(in_df.index)])
     for (po, pi), key in zip(pairs, keys):
         p_out, p_in = players.loc[po], players.loc[pi]
         c1, ca, c2, c3 = st.columns([2.2, 0.4, 2.2, 1.1])
         d1 = p_in["xp"] - p_out["xp"]
         d3 = sum(p_in[f"xp_g{k}"] - p_out[f"xp_g{k}"] for k in range(1, min(3, out.horizon) + 1))
+        rid = res["run_id"]
         with c1:
-            st.markdown(f"<div class='transfer-row'><b>OUT</b>{face_html(p_out)}<span>{esc(p_out['web_name'])} "
-                        f"<span style='opacity:.7'>£{sq.selling.get(po, p_out['now_cost']):.1f}m</span></span></div>",
-                        unsafe_allow_html=True)
+            with st.container(key=f"card_tr_{rid}_o{po}"):
+                st.markdown(f"<div class='transfer-row out'><span class='tag'>OUT</span>{face_html(p_out)}"
+                            f"<span class='tname'>{esc(p_out['web_name'])}</span>"
+                            f"<span class='tprice'>£{sq.selling.get(po, p_out['now_cost']):.1f}m</span></div>",
+                            unsafe_allow_html=True)
+                st.button("open", key=f"cbtn_tr_{rid}_o{po}", on_click=actions.on_card_click, args=("tr", int(po)),
+                          help=f"{p_out['full_name']} · open profile")
         with ca:
             st.markdown("<div style='text-align:center;font-size:26px;padding-top:14px;'>➜</div>", unsafe_allow_html=True)
         with c2:
-            st.markdown(f"<div class='transfer-row'><b>IN</b>{face_html(p_in)}<span>{esc(p_in['web_name'])} "
-                        f"<span style='opacity:.7'>£{p_in['now_cost']:.1f}m</span></span>"
-                        f"<span class='delta'>{d1:+.1f} xP · {d3:+.1f} over 3 GW</span></div>", unsafe_allow_html=True)
+            with st.container(key=f"card_tr_{rid}_i{pi}"):
+                st.markdown(f"<div class='transfer-row in'><span class='tag'>IN</span>{face_html(p_in)}"
+                            f"<span class='tname'>{esc(p_in['web_name'])}</span>"
+                            f"<span class='tprice'>£{p_in['now_cost']:.1f}m</span>"
+                            f"<span class='delta'>{d1:+.1f} xP · {d3:+.1f} over 3 GW</span></div>", unsafe_allow_html=True)
+                st.button("open", key=f"cbtn_tr_{rid}_i{pi}", on_click=actions.on_card_click, args=("tr", int(pi)),
+                          help=f"{p_in['full_name']} · open profile")
         with c3:
             approved = st.checkbox("Approve", value=(po, pi) in executed, key=key)
-        if (po, pi) in veto_note:
-            st.caption(f"{'⏳' if veto_note[(po, pi)].startswith('wait') else '⛔'} {veto_note[(po, pi)]}")
+        if gate is not None:
+            if (po, pi) in executed:
+                st.markdown("<div class='tdo'>✅ <b>Do this one now</b> — this gameweek.</div>", unsafe_allow_html=True)
+            else:
+                why = veto_note.get((po, pi)) or ("The engine is rolling your free transfer this week — "
+                                                   "plan this move for next week.")
+                st.markdown(f"<div class='twait'>⏳ <b>NOT THIS WEEK — wait.</b> {esc(why[0].upper() + why[1:])}</div>",
+                            unsafe_allow_html=True)
         st.markdown("<div style='height:18px'></div>", unsafe_allow_html=True)          # a blank line between moves
         if approved:
             n_ok += 1
@@ -432,6 +471,7 @@ def _filter_sort(df, query, sort_label, descending, limit=None):
 
 
 def _card_grid(df, ctx, show_pos=True, dim_fn=None, note_fn=None):
+    images.warm(df["code"].tolist() if "code" in df else [])
     cols = st.columns(4)
     for idx, p in enumerate(_rows(df)):
         with cols[idx % 4]:
@@ -459,7 +499,6 @@ def db_page(out, players):
                               0.1, key="db_price")
     with c7:
         only_av = st.toggle("Available only", value=False, key="db_avail")
-    view = st.radio("View", ["Cards", "Table"], horizontal=True, key="db_view", label_visibility="collapsed")
 
     df = players[players["position"].isin(pos_f) & (players["now_cost"] <= max_price)]
     if teams:
@@ -469,26 +508,10 @@ def db_page(out, players):
     df = _filter_sort(df, query, sort_label, desc)
     st.caption(f"{len(df)} players")
 
-    if view == "Table":
-        t = df.head(300)
-        show = pd.DataFrame({"Player": t["web_name"], "Pos": t["position"], "Team": t["team_short"],
-                             "£m": t["now_cost"], "xP": t["xp"].round(1), "GW+1": t.get("xp_g2", t["xp"]).round(1),
-                             "GW+2": t.get("xp_g3", t["xp"]).round(1), "Next": t["next_opponent"],
-                             "Form Δ": t["form_delta"].round(1), "Own %": t["selected_by_percent"],
-                             "FPL xP": t["fpl_ep"]})
-        ev = st.dataframe(show, hide_index=True, on_select="rerun", selection_mode="single-row",
-                          key=f"db_table_{ss.get('table_nonce', 0)}")
-        rows = ev.selection.rows if ev is not None and hasattr(ev, "selection") else []
-        if rows:
-            ss.table_nonce = ss.get("table_nonce", 0) + 1
-            ss.selected = int(t.iloc[rows[0]]["id"])
-            st.rerun()
-        st.caption("Select a row to open the player's profile.")
-    else:
-        shown = df.head(ss.db_limit)
-        _card_grid(shown, "db")
-        if len(df) > ss.db_limit:
-            wide_button(f"Show more ({len(df) - ss.db_limit} left)", on_click=lambda: ss.update(db_limit=ss.db_limit + 24))
+    shown = df.head(ss.db_limit)
+    _card_grid(shown, "db")
+    if len(df) > ss.db_limit:
+        wide_button(f"Show more ({len(df) - ss.db_limit} left)", on_click=lambda: ss.update(db_limit=ss.db_limit + 24))
 
 
 def sleepers_page(out, players):
