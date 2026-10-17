@@ -112,7 +112,7 @@ def price_watch(players: pd.DataFrame, total_managers: float = 11_000_000.0) -> 
 
     pressure = net transfers (in - out) as a share of the player's owners, scaled so ±1.0 is a strong move.
     """
-    d = players[["id", "web_name", "team_short", "position", "now_cost", "selected_by_percent",
+    d = players[["id", "code", "web_name", "team_short", "position", "now_cost", "selected_by_percent",
                  "transfers_in_event", "transfers_out_event"]].copy()
     d["net"] = d["transfers_in_event"] - d["transfers_out_event"]
     owners = (d["selected_by_percent"].clip(lower=0.1) / 100.0) * total_managers
