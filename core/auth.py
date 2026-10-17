@@ -121,7 +121,9 @@ _LATER_COLUMNS = ("recovery_hash", "recovery_salt", "phone")
 def _add_missing_columns(conn) -> None:
     cur = conn.cursor()
     if _db_url():
-        cur.execute("SELECT column_name FROM information_schema.columns WHERE table_name = 'users'")
+        # current_schema(): Supabase also has its own auth.users table (with a phone column) - only look at ours.
+        cur.execute("SELECT column_name FROM information_schema.columns "
+                    "WHERE table_name = 'users' AND table_schema = current_schema()")
         have = {r[0] for r in cur.fetchall()}
     else:
         cur.execute("PRAGMA table_info(users)")
