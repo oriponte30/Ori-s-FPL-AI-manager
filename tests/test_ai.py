@@ -331,4 +331,5 @@ def test_page_shows_standings_and_squad():
     text = " ".join(m.value for m in t.markdown)
     assert "Beat the AI" in text and "AI squad for GW8" in text
     assert any("Standings" in m.value for m in t.markdown)
+    assert any("class='pcard" in m.value or 'class="pcard' in m.value for m in t.markdown)   # drawn on a pitch
     ai_store.clear_all()
