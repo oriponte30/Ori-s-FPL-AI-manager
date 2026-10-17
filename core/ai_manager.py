@@ -15,7 +15,7 @@ from collections import Counter
 import pandas as pd
 
 from . import config as C
-from . import decision, lineup, optimizer, team
+from . import decision, lineup, optimizer, planner, team
 from .model import plan_scores, safe_xp
 
 CHIP_NAME = {"WC": "wildcard", "FH": "freehit", "TC": "3xc", "BB": "bboost"}
@@ -237,20 +237,26 @@ def _choose_chip(out, players, ids0, selling0, bank0, ft, new_ids, base_plan, av
             ok = judge("WC", gain, [])
             cands.append(("WC", gain, ok, wc))
     if avail["FH"]:
-        def fh_gain(k):
-            s = pd.Series(safe_xp(players, k - 1), index=players.index)
-            plan = optimizer.optimize(players, s, s, bank=bank0, current_ids=ids0, selling=selling0, free_transfers=ft,
-                                      chip="FH", strategy=C.AI_STRATEGY, min_value=0.0)
-            if plan is None:
-                return 0.0, None
-            sd = s.to_dict()
-            hold = lineup.lineup_points(lineup.best_lineup(new_ids, pos_of, sd), sd, None)
-            return plan.xp_now - hold, plan
-        g1, fh = fh_gain(1)
-        future = [] if must else [fh_gain(k)[0] for k in range(2, H + 1)]
-        if fh is not None:
-            ok = judge("FH", g1, future)
-            cands.append(("FH", g1, ok, fh))
+        # Same method as the Chips page: a Free Hit team (this week's XI only) must beat the BEST NORMAL week -- the free
+        # transfers (and hits) the AI could use instead -- and this week must clearly stand out from a typical week.
+        weeks = [planner.freehit_week(out, ids0, bank0, selling0, k, ft) for k in range(1, (1 if must else H) + 1)]
+        weeks = [w for w in weeks if w is not None]
+        if weeks:
+            now = weeks[0]
+            gains = sorted(w["gain"] for w in weeks)
+            median = gains[len(gains) // 2]
+            bar = planner._hi_lo(C.FH_VS_NORMAL_BARS, weeks_left)
+            if (later_dgw or later_bgw) and not must:
+                bar = max(bar, C.FH_VS_NORMAL_BARS[0])                 # a better week is scheduled: only an exceptional one now
+            best_future = max([w["gain"] for w in weeks[1:]] or [0.0])
+            near = now["gain"] >= C.AI_CHIP_NEAR_BEST * best_future
+            stands_out = len(weeks) < 3 or now["gain"] - median >= max(5.0, 0.4 * bar)
+            ok = must or (now["gain"] >= bar and near and stands_out)
+            notes.append(f"Free Hit: gain over the best normal week {now['gain']:.1f}, bar {bar:.1f}"
+                         + (f", typical week {median:.1f}, best coming week {best_future:.1f}" if len(weeks) > 1 else "")
+                         + (f", saving it for GW{sorted(set(later_dgw) | set(later_bgw))[0]}" if (later_dgw or later_bgw) and not must else "")
+                         + (" ✔" if ok else ""))
+            cands.append(("FH", now["gain"], ok, now["plan"]))
     ready = [c for c in cands if c[2]]
     if not ready:
         return None, None
