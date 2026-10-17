@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from core import api, history, pipeline
+from core import ai_manager, ai_runner, ai_store, api, history, pipeline
 from core import config as C
 from core.model import plan_scores
 from core.optimizer import best_possible_points
@@ -35,3 +35,28 @@ def player_summary(pid: int):
 def best_possible(version: float, half_life: float, horizon: int, budget: float) -> float:
     out = get_model(half_life)
     return best_possible_points(out.df, plan_scores(out.df, horizon), budget)
+
+
+# ---- "Beat the AI" league -----------------------------------------------------------------------------------------
+@st.cache_resource(ttl=600, show_spinner=False)
+def run_ai_cycle(version: int):
+    """Self-healing fallback for the weekly job: at most once per 10 minutes per server, a viewer's visit runs one cycle."""
+    try:
+        return ai_runner.run_cycle(get_model(C.DEFAULT_HALF_LIFE))
+    except Exception as e:                                  # noqa: BLE001
+        return [f"error: {e}"]
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def ai_league(version: int):
+    ai_store.init_tables()
+    return ({g: ai_manager.load_record(r) for g, r in ai_store.all_weeks().items()}, ai_store.all_results())
+
+
+@st.cache_data(ttl=1800, show_spinner=False, max_entries=200)
+def entry_gameweeks(team_id: str):
+    """[{event, points, event_transfers_cost}] for a real FPL team, or None if it can't be read."""
+    try:
+        return api.fetch_entry_history(int(team_id)).get("current", [])
+    except Exception:
+        return None
