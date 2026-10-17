@@ -11,16 +11,18 @@ from core.model import plan_scores, safe_xp
 from core import config as C
 from core.squad import Squad
 
-from . import data
+from . import data, session_cookie
 
 PAGE_SQUAD, PAGE_LAB, PAGE_DB, PAGE_SLEEP = "👕 My Squad", "🧪 AI Lab", "📖 Players", "💎 Sleepers"
+PAGE_AI = "🏆 Beat the AI"
+PAGE_FIX, PAGE_CHIPS, PAGE_PRICE = "📅 Fixtures", "🎯 Chips", "💰 Prices"
 
 DEFAULTS = dict(
     squad=None, score={}, page=PAGE_SQUAD, view=None, market_pos=None, selected=None, mode=None, swap_src=None,
     ai_plan=None, flash=None, sync_error=None, loaded_id=None, team_id_input=C.DEFAULT_TEAM_ID, ft_input=1,
     horizon=C.DEFAULT_HORIZON, half_life=C.DEFAULT_HALF_LIFE, min_value=96.0, db_limit=24, run_counter=0,
     gate_enabled=True, gate_horizon=C.GATE_HORIZON, gate_min_gain=C.GATE_MIN_GAIN, gate_flex=C.GATE_FLEX_BASE,
-    user=None, auth_error=None, is_draft=False, recovery_notice=None, reset_result=None,
+    user=None, auth_error=None, pending_cookie=None, session_token=None, is_draft=False, recovery_notice=None, reset_result=None,
 )
 
 
@@ -51,6 +53,7 @@ def sign_up(email: str, password: str, team_id: str):
         ss.auth_error = ("signup", str(e))
         return
     ss.user, ss.auth_error = user, None
+    _start_session(user)
     ss.recovery_notice = auth.generate_recovery_code(user.id)     # shown once, right after sign-up
     ss.team_id_input = user.team_id or ""           # no demo team for a brand-new account with no team linked
     ss.loaded_id, ss.is_draft = None, False         # let the app's first-load sync pick it up
@@ -67,14 +70,49 @@ def log_in(email: str, password: str):
         ss.auth_error = ("login", str(e))
         return
     ss.user, ss.auth_error, ss.reset_result = user, None, None
+    _start_session(user)
     ss.team_id_input = user.team_id or ""
     ss.loaded_id, ss.is_draft = None, False
     flash(f"Welcome back, {user.email}.")
     st.rerun()
 
 
+def _start_session(user):
+    """Remember this browser for a month (cookie holds a random token; the database holds only its hash)."""
+    ss = st.session_state
+    try:
+        ss.session_token = auth.create_session(user.id)
+        session_cookie.queue_set(ss.session_token)
+    except Exception:                                # noqa: BLE001 - staying logged in is a convenience, never a blocker
+        ss.session_token = None
+
+
+def restore_session() -> bool:
+    """On a fresh page load (nobody signed in), sign in from the browser's cookie if it holds a valid token."""
+    ss = st.session_state
+    if ss.user is not None:
+        return True
+    token = session_cookie.read()
+    try:
+        user = auth.user_from_session(token)
+    except Exception:                                # noqa: BLE001
+        user = None
+    if user is None:
+        return False
+    ss.user, ss.session_token = user, token
+    ss.team_id_input = user.team_id or ""
+    ss.loaded_id, ss.is_draft = None, False
+    return True
+
+
 def log_out():
     ss = st.session_state
+    try:
+        auth.end_session(ss.session_token)
+    except Exception:                                # noqa: BLE001
+        pass
+    ss.session_token = None
+    session_cookie.queue_clear()
     ss.user = None
     ss.squad = ss.ai_plan = ss.selected = ss.view = ss.mode = ss.loaded_id = None
     ss.team_id_input = C.DEFAULT_TEAM_ID
@@ -119,6 +157,7 @@ def change_password(current: str, new_password: str, confirm: str):
         ss.auth_error = ("security", str(e))
         return
     ss.auth_error = None
+    _start_session(ss.user)                          # other browsers were signed out; keep this one signed in
     flash("Password changed.", "🔑")
 
 
@@ -131,6 +170,8 @@ def delete_account(password: str):
         ss.auth_error = ("delete", str(e))
         return
     auth.delete_account(ss.user.id)
+    ss.session_token = None
+    session_cookie.queue_clear()
     ss.user = None
     ss.squad = ss.ai_plan = ss.selected = ss.view = ss.mode = ss.loaded_id = None
     ss.team_id_input = C.DEFAULT_TEAM_ID
