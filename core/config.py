@@ -107,6 +107,19 @@ GATE_EASY_PFDR = 2.3          # ...at or below this = an easy fixture: don't sel
 GATE_DIP_RATIO = 0.72         # a target whose GW1 xP is under this share of his GW2-3 average is "dipping": wait
 GATE_DIP_MIN_XP = 3.0         # ...if he's a real option (his GW2-3 average is at least this)
 
+# ---- "Beat the AI" virtual manager (core/ai_manager.py) ----------------------------------------------------
+AI_STRATEGY = "Balanced"
+AI_PLAN_HORIZON = 3
+AI_START_BUDGET = 100.0
+AI_LEAD_HOURS = 30            # the weekly job only (re)decides inside this window before a deadline
+# Chip fires when its projected gain reaches a bar that falls from the first to the second number as the window's
+# last gameweek (GW19 / GW38) approaches; it must also be (about) the best week in the visible look-ahead.
+AI_CHIP_BARS = {"TC": (9.0, 5.0), "BB": (16.0, 8.0), "FH": (22.0, 12.0), "WC": (14.0, 7.0)}
+AI_CHIP_RAMP_WEEKS = 10       # bar is at its high value with >= this many gameweeks left in the chip window
+AI_BIG_DGW_TEAMS = 4          # a gameweek where this many clubs play twice counts as a real double gameweek
+AI_BIG_BGW_TEAMS = 3          # ...and this many clubs blanking counts as a real blank gameweek
+AI_CHIP_NEAR_BEST = 0.97      # fire only if this week's gain >= 97% of the best look-ahead week
+
 # ---- App -------------------------------------------------------------------
 CACHE_SECONDS = 600
 LIVE_CACHE_SECONDS = 3600
