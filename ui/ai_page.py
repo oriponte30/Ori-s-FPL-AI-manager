@@ -8,7 +8,7 @@ from core import ai_manager, auth, team
 from core import config as C
 
 from . import data
-from .components import draw_readonly_squad
+from .components import draw_readonly_squad, show_table
 
 POS_ORDER = {"GKP": 0, "DEF": 1, "MID": 2, "FWD": 3}
 
@@ -79,7 +79,8 @@ def ai_page(out, players):
         table = pd.DataFrame(rows).sort_values("Total", ascending=False).reset_index(drop=True)
         table.insert(0, "#", range(1, len(table) + 1))
         st.markdown(f"#### Standings · GW{gws[0]}–GW{gws[-1]}")
-        st.dataframe(table.drop(columns="_me"), hide_index=True, width="stretch")
+        show_table(table.drop(columns="_me"), row_class=lambda r: "ai" if "The AI" in str(r["Manager"])
+                   else "me" if "(you)" in str(r["Manager"]) else "")
         mine = next((r for r in rows if r["_me"]), None)
         if mine:
             diff = mine["Total"] - sum(ai_pts)
@@ -107,7 +108,7 @@ def ai_page(out, players):
     st.markdown("<div class='legend'>Cards show £ price · xP = expected points next gameweek · C/V captain/vice. "
                 "A Free Hit squad is the one-week team that is actually played.</div>", unsafe_allow_html=True)
     with st.expander("📋 Squad table"):
-        st.dataframe(_squad_table(players, nxt), hide_index=True, width="stretch")
+        show_table(_squad_table(players, nxt))
     st.markdown(nxt["reason"])
     st.caption("Chips still available this half-season: " + (", ".join(left) or "none") + ". The squad can still change until "
                "the deadline as team news arrives.")
@@ -127,6 +128,5 @@ def ai_page(out, players):
                     st.write(f"Auto-sub: {players.at[a, 'web_name']} → {players.at[b, 'web_name']}")
                 if rec:
                     st.markdown(rec["reason"])
-                st.dataframe(pd.DataFrame([{"Player": players.at[x["id"], "web_name"], "Pts": x["pts"], "×": x["mult"],
-                                            "Role": x["role"]} for x in r["players"] if x["id"] in players.index]),
-                             hide_index=True, width="stretch")
+                show_table(pd.DataFrame([{"Player": players.at[x["id"], "web_name"], "Pts": x["pts"], "×": x["mult"],
+                                          "Role": x["role"]} for x in r["players"] if x["id"] in players.index]))
