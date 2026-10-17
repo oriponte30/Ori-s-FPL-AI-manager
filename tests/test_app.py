@@ -152,10 +152,10 @@ def test_gatekeeper_panel_and_default_approvals(at):
     [b for b in at.button if "Run Full AI" in (b.label or "")][0].click().run()
     assert not at.exception, at.exception
     md = " ".join(m.value for m in at.markdown)
-    assert "Engine verdict" in md
+    assert "class='verdict" in md
     boxes = [c for c in at.checkbox if (c.key or "").startswith("approve_")]
     assert boxes
-    verdict_exec = "EXECUTE" in md
+    verdict_exec = "THIS WEEK" in md or "MAKE " in md
     assert any(c.value for c in boxes) == verdict_exec or not verdict_exec   # Roll -> nothing pre-ticked
 
 
@@ -165,7 +165,7 @@ def test_gatekeeper_can_be_switched_off(at):
     go(at, actions.PAGE_LAB)
     [b for b in at.button if "Run Full AI" in (b.label or "")][0].click().run()
     assert not at.exception, at.exception
-    assert "Engine verdict" not in " ".join(m.value for m in at.markdown)
+    assert "Why the engine decided this" not in " ".join(m.value for m in at.markdown)
     boxes = [c for c in at.checkbox if (c.key or "").startswith("approve_")]
     assert boxes and all(c.value for c in boxes)             # old behaviour: everything pre-approved
 
@@ -176,13 +176,13 @@ def test_gate_settings_change_rerenders(at):
     go(at, actions.PAGE_LAB)
     [b for b in at.button if "Run Full AI" in (b.label or "")][0].click().run()
     before = {c.key for c in at.checkbox if (c.key or "").startswith("approve_")}
-    assert "Engine verdict: EXECUTE" in " ".join(m.value for m in at.markdown)
+    assert "MAKE" in " ".join(m.value for m in at.markdown)
     at.session_state["gate_min_gain"] = 30.0                  # nothing clears a 30 xP bar -> the engine must roll
     at.session_state["gate_horizon"] = 2
     at.run()
     assert not at.exception, at.exception
     md = " ".join(m.value for m in at.markdown)
-    assert "Engine verdict: ROLL" in md
+    assert "ROLL — MAKE NO TRANSFERS THIS WEEK" in md
     after = {c.key for c in at.checkbox if (c.key or "").startswith("approve_")}
     assert after and after != before                           # checkboxes reset to the engine's new defaults
     assert not any(c.value for c in at.checkbox if (c.key or "").startswith("approve_"))
@@ -249,6 +249,46 @@ def test_login_wrong_password_shows_error(at_signed_out):
     assert not t.exception, t.exception
     assert t.session_state["user"] is None
     assert "Incorrect" in " ".join(e.value for e in t.error)
+
+
+def test_login_with_phone_number(at_signed_out):
+    from core import auth
+    auth.create_user("phoneuser@example.com", "phonepass123", None, "050 111 2222")
+    t = at_signed_out
+    t.text_input(key="login_email").input("050-111-2222")
+    t.text_input(key="login_password").input("phonepass123")
+    [b for b in t.button if b.key == "FormSubmitter:login_form-Log in"][0].click()
+    t.run()
+    assert not t.exception, t.exception
+    assert t.session_state["user"] is not None and t.session_state["user"].email == "phoneuser@example.com"
+
+
+def test_code_login_screen_hidden_until_a_sender_is_set_up(at_signed_out):
+    assert not any("code_ident_login" in (e.key or "") for e in at_signed_out.text_input)
+    assert any("isn't switched on yet" in c.value for c in at_signed_out.caption)
+
+
+def test_code_login_flow_in_the_ui():
+    import re
+    from core import auth, notify
+    notify.TEST_OUTBOX = []
+    try:
+        auth.create_user("codeuser@example.com", "codepass1234", None)
+        t = AppTest.from_file(SCRIPT, default_timeout=60)
+        t.run()
+        t.text_input(key="code_ident_login").input("codeuser@example.com")
+        [b for b in t.button if b.key == "FormSubmitter:code_request_login-Send me a code"][0].click()
+        t.run()
+        assert not t.exception, t.exception
+        body = notify.TEST_OUTBOX[-1][2]
+        code = re.search(r"\b\d{6}\b", body).group()
+        t.text_input(key="code_value_login").input(code)
+        [b for b in t.button if b.key == "FormSubmitter:code_verify_login-Log in with code"][0].click()
+        t.run()
+        assert not t.exception, t.exception
+        assert t.session_state["user"] is not None and t.session_state["user"].email == "codeuser@example.com"
+    finally:
+        notify.TEST_OUTBOX = None
 
 
 def test_login_success_loads_linked_team(at_signed_out):
@@ -329,7 +369,7 @@ def test_ai_lab_lists_each_move_as_out_arrow_in(at):
     if not _boxes(at):
         pytest.skip("synthetic world proposed no transfers")
     html = " ".join(m.value for m in at.markdown)
-    assert html.count("<b>OUT</b>") == html.count("<b>IN</b>") == len(_boxes(at))
+    assert html.count("<span class='tag'>OUT</span>") == html.count("<span class='tag'>IN</span>") == len(_boxes(at))
     assert html.count("➜") >= len(_boxes(at))
 
 
@@ -493,7 +533,7 @@ def test_forgot_password_wrong_code_shows_generic_error(at_signed_out):
     t.text_input(key="forgot_password").input("replacement99")
     t.text_input(key="forgot_password2").input("replacement99")
     _submit(t, "forgot_form", "Reset password")
-    assert "Incorrect email or recovery code" in " ".join(e.value for e in t.error)
+    assert "Incorrect email/phone or recovery code" in " ".join(e.value for e in t.error)
     assert t.session_state["reset_result"] is None
 
 
@@ -535,3 +575,62 @@ def test_delete_account_needs_the_password_and_logs_out(at_signed_out):
     _submit(t, "delete_account_form", "Delete my account")
     assert t.session_state["user"] is None
     assert auth_core.get_user_by_email("leaver@example.com") is None
+
+
+# ---- stay logged in --------------------------------------------------------------------------------------------------
+def test_login_creates_a_session_and_queues_the_cookie(at_signed_out):
+    import tests.fake_env as fake_env
+    from core import auth as auth_core
+    t = at_signed_out
+    t.text_input(key="login_email").input(fake_env.TEST_EMAIL)
+    t.text_input(key="login_password").input(fake_env.TEST_PASSWORD)
+    _submit(t, "login_form", "Log in")
+    token = t.session_state["session_token"]
+    assert token and auth_core.user_from_session(token).id == fake_env.TEST_USER.id
+
+
+def test_a_valid_cookie_signs_the_browser_straight_in(monkeypatch):
+    import tests.fake_env as fake_env
+    from core import auth as auth_core
+    from ui import session_cookie
+    _restore_shared_test_account()
+    token = auth_core.create_session(fake_env.TEST_USER.id)
+    monkeypatch.setattr(session_cookie, "read", lambda: token)
+    t = AppTest.from_file(SCRIPT, default_timeout=60)
+    t.run()
+    assert not t.exception, t.exception
+    assert t.session_state["user"].email == fake_env.TEST_EMAIL
+    assert not any(b.key == "FormSubmitter:login_form-Log in" for b in t.button)
+
+
+def test_an_invalid_cookie_still_shows_the_login_screen(monkeypatch):
+    from ui import session_cookie
+    monkeypatch.setattr(session_cookie, "read", lambda: "garbage-token")
+    t = AppTest.from_file(SCRIPT, default_timeout=60)
+    t.run()
+    assert not t.exception, t.exception
+    assert t.session_state["user"] is None
+    assert any(b.key == "FormSubmitter:login_form-Log in" for b in t.button)
+
+
+def test_logging_out_revokes_the_session(monkeypatch):
+    import tests.fake_env as fake_env
+    from core import auth as auth_core
+    from ui import session_cookie
+    _restore_shared_test_account()
+    token = auth_core.create_session(fake_env.TEST_USER.id)
+    monkeypatch.setattr(session_cookie, "read", lambda: token)
+    t = AppTest.from_file(SCRIPT, default_timeout=60)
+    t.run()
+    click(t, "Log out")
+    assert auth_core.user_from_session(token) is None
+
+
+def test_lab_moves_are_clickable_and_pitch_keeps_its_green_style(at):
+    _run_lab(at)
+    if not _boxes(at):
+        pytest.skip("synthetic world proposed no transfers")
+    n = len(_boxes(at))
+    assert sum(1 for b in at.button if (b.key or "").startswith("cbtn_tr_")) == 2 * n      # name + photo open the profile
+    from ui.styles import APP_CSS
+    assert '[class*="st-key-pitch"]' in APP_CSS and '[class*="st-key-bench"]' in APP_CSS     # preview pitch is green too
