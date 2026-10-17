@@ -14,6 +14,8 @@ streamlit run app.py
 | `app.py` | Entry point: sidebar, routing between pages |
 | `core/` | Framework-free logic (unit-tested): `api`, `model` (xP), `optimizer`, `lineup`, `squad`, `team`, `history`, `pipeline`, `decision` (Roll-vs-Transfer gatekeeper), `auth` (accounts), `config` |
 | `ui/` | Streamlit layer: `styles` (CSS), `components` (cards, pitch), `pages`, `auth_pages` (login/signup, account panel), `actions` (callbacks), `data` (caching) |
+| `core/planner.py` | Fixture grid, chip signals, price watch (used by `ui/planner_pages.py`) |
+| `scripts/` | `ai_weekly.py`: the Beat-the-AI weekly job |
 | `tests/` | `test_core.py`, `test_app.py` (end-to-end with a synthetic FPL world, no internet needed) |
 
 Run tests: `pip install -r requirements-dev.txt && pytest`.
@@ -113,6 +115,37 @@ What it weighs (all tunable in `core/config.py`, the AI Lab "Roll-vs-Transfer en
    gameweeks in the next 2–4 weeks multiply the value of a banked transfer (growing exponentially as they get closer, scaled by
    how many of your starters are affected).
 Chips: Wildcard / Free Hit bypass the gate; Triple Captain / Bench Boost are valued in the current week.
+
+## 🏆 Beat the AI (virtual manager league)
+A virtual manager plays the real rules and is scored with real FPL points; every account with a linked team ID is compared
+with it over the same gameweeks (page "🏆 Beat the AI").
+
+* **Rules it follows** (`core/ai_manager.py`, audited before every save): fresh £100.0m squad (2/5/5/3, ≤3 per club), 1 free
+  transfer a week banked up to 5, −4 per extra transfer, selling price = half of any rise, Wildcard / Free Hit / Triple Captain /
+  Bench Boost once each per half-season (second set opens at GW20), Free Hit squads revert, WC/FH weeks don't use or add a transfer.
+* **Weekly move** = the app's optimiser + Roll-vs-Transfer gatekeeper (the same engine as the AI Lab).
+* **Chip timing**: each chip fires when its projected gain clears a bar (`AI_CHIP_BARS` in `core/config.py`) that falls as the
+  half-season's last gameweek (GW19 / GW38) nears, and only if this week is (about) the best of the visible look-ahead —
+  so Triple Captain waits for a double gameweek, Free Hit for a blank. When there are as many chips left as weeks left, it plays them.
+* **Scoring** (`core/scoring.py`): captain / vice, Triple Captain, Bench Boost, automatic substitutions (formation-safe), hits.
+* **Weekly job**: `scripts/ai_weekly.py`, run hourly by `.github/workflows/ai_weekly.yml`. It scores finished gameweeks and,
+  inside the last 30h before a deadline, (re)decides the next one; after the deadline nothing can change. It needs the
+  `DATABASE_URL` repository secret (same Postgres as the app). If the job is missed, the page itself runs one cycle when someone
+  opens it (at most every 10 min), and missed gameweeks roll the squad forward like a manager who didn't log in.
+
+## More features
+* **Stay signed in**: logging in sets a 30-day cookie holding a random token (only its SHA-256 hash is stored in the database,
+  table `sessions`). Refreshing the page signs you straight back in; logging out, changing your password, resetting it or
+  deleting the account revokes the tokens. If the browser blocks cookies the app just asks for a login after a refresh.
+* **Login lockout**: 5 wrong passwords (or wrong recovery codes) for the same email lock further guesses for 15 minutes
+  (table `auth_attempts`, shared by every server process). The error message never says whether the email exists.
+* **📅 Fixtures** (`core/planner.py`): colour-coded difficulty grid for every club, easiest run first, double gameweeks outlined
+  and blanks marked. **🎯 Chips**: per upcoming gameweek, what Triple Captain / Bench Boost would add for *your* squad and how many
+  starters a Free Hit would repair, plus known double / blank gameweeks further ahead. **💰 Prices**: a rough rise / fall
+  watch from this gameweek's net transfers relative to ownership (FPL's real formula is secret, so it is a hint only).
+* **📝 Moves checklist** (My Squad): the transfers, chip, captain, XI and bench to copy onto the official FPL site, with a link to
+  its transfers page. The app never writes to your FPL team.
+* **Tests in CI**: `.github/workflows/tests.yml` runs `pytest` on every push and pull request.
 
 ## Deploying
 Streamlit Community Cloud / any host: push this folder, set the main file to `app.py`. The FPL API is public; the model is
