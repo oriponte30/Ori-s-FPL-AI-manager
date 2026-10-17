@@ -1,4 +1,4 @@
-  """The app's screens. Each function renders one page; callbacks live in actions.py."""
+"""The app's screens. Each function renders one page; callbacks live in actions.py."""
 from __future__ import annotations
 
 from collections import Counter
