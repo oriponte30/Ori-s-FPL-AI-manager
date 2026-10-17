@@ -298,7 +298,7 @@ def _clear_failures(key: str) -> None:
 # "Stay logged in": a random token kept in a browser cookie. Only its SHA-256 hash is stored, so a leaked database
 # can't be used to sign in. Tokens expire, and all of an account's tokens are revoked when its password changes.
 # =============================================================================================================
-SESSION_DAYS = 30
+SESSION_DAYS = 90
 
 
 def _token_hash(token: str) -> str:
@@ -371,6 +371,15 @@ def authenticate(identifier: str, password: str) -> User:
         raise AuthError("Incorrect email/phone or password.")
     _clear_failures(key)
     return User(id=row[0], email=row[1], team_id=row[2], created_at=str(row[3]), phone=row[4])
+
+
+def get_or_create_user_by_email(email: str) -> User:
+    """Sign in with a provider-verified email (Google). Finds the existing account with that email - so an account made
+    with email + password simply becomes reachable by Google too - or creates one with a random, unusable password."""
+    user = get_user_by_email(email)
+    if user is not None:
+        return user
+    return create_user(email, secrets.token_urlsafe(32))
 
 
 def set_phone(user_id: int, phone: str | None) -> str | None:
