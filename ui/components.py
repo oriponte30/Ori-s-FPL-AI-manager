@@ -209,6 +209,41 @@ def draw_squad(sq, players, ctx: str):
             _row(fns, n_slots=max(4, len(fns)))
 
 
+def static_card_html(p: dict, *, tag: str = "", cap: bool = False, vice: bool = False) -> str:
+    """The same card as the pitch, without a click target (used for the AI's squad)."""
+    badge = "<span class='badge'>C</span>" if cap else ("<span class='badge v'>V</span>" if vice else "")
+    icon = state_icon(p)
+    st_html = f"<span class='pstate'>{icon}</span>" if icon else ""
+    tag_html = f"<div class='slot-tag'>{esc(tag)}</div>" if tag else ""
+    return (f"<div class='pcard'>{tag_html}<div class='pimg'>{shirt_img(p)}{badge}{st_html}</div>"
+            f"<div class='pname'>{esc(p['web_name'])}</div>"
+            f"<div class='pstat'>£{p['now_cost']:.1f}m · xP {p['xp']:.1f}</div>"
+            f"<div class='popp {fdr_class(p)}'>{esc(p['next_opponent'])}</div></div>")
+
+
+def draw_readonly_squad(info: dict, players):
+    """A pitch + bench for a lineup {pid: {order, is_cap, is_vice}} that can't be edited (the AI's team)."""
+    rows = players.loc[list(info)].to_dict("index")
+    order = sorted(info, key=lambda i: info[i]["order"])
+    xi, bench = order[:11], order[11:]
+
+    def fn(pid, tag=""):
+        v = info[pid]
+        return lambda: st.markdown(static_card_html(rows[pid], tag=tag, cap=v["is_cap"], vice=v["is_vice"]),
+                                   unsafe_allow_html=True)
+
+    with st.container(key="pitch"):
+        st.markdown(PITCH_LINES, unsafe_allow_html=True)
+        for pos in ("FWD", "MID", "DEF", "GKP"):
+            fns = [fn(i) for i in xi if rows[i]["position"] == pos]
+            if fns:
+                _row(fns)
+    with st.container(key="bench"):
+        st.markdown("<div class='bench-title'>BENCH</div>", unsafe_allow_html=True)
+        _row([fn(i, "GK" if info[i]["order"] == 12 else f"Sub {info[i]['order'] - 12}") for i in bench],
+             n_slots=max(4, len(bench)))
+
+
 # ---- header / rating / breakdown -------------------------------------------------------------------------
 def header(next_gw, deadline_txt, sq, players, hit, free_left):
     chip = {"WC": "🃏 Wildcard", "FH": "🎩 Free Hit", "TC": "👑 Triple Captain", "BB": "🪑 Bench Boost"}.get(sq.active_chip)
