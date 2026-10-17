@@ -6,6 +6,7 @@ import html
 import streamlit as st
 
 from core import config as C
+from core import images
 
 from . import actions
 from .styles import PITCH_LINES
@@ -23,6 +24,45 @@ def wide_button(label, **kwargs):
         return st.button(label, use_container_width=True, **kwargs)
 
 
+def pretty_table(df, *, signed=(), row_class=None, decimals: int = 1) -> str:
+    """A styled HTML table (replaces the plain black-and-white st.dataframe). `signed` columns get green/red
+    colouring; `row_class(row_dict)` can return 'me' / 'ai' to highlight a row."""
+    import numbers
+    cols = list(df.columns)
+
+    def is_num(v):
+        return isinstance(v, numbers.Number) and not isinstance(v, bool)
+
+    def fmt(v):
+        if v is None or (isinstance(v, float) and v != v):
+            return "—"
+        if isinstance(v, float):
+            return f"{v:.{decimals}f}"
+        return esc(v)
+
+    numeric = {c for c in cols if any(is_num(v) for v in df[c])}
+    head = "".join(f"<th class='{'num' if c in numeric else ''}'>{esc(c)}</th>" for c in cols)
+    body = []
+    for r in df.to_dict("records"):
+        cells = []
+        for c in cols:
+            v = r[c]
+            cls = ["num"] if c in numeric else []
+            if c in signed and is_num(v) and v == v:
+                cls.append("pos" if v > 0 else "neg" if v < 0 else "")
+                txt = f"{v:+.{decimals}f}" if isinstance(v, float) else f"{v:+d}"
+            else:
+                txt = fmt(v)
+            cells.append(f"<td class='{' '.join(cls)}'>{txt}</td>")
+        rc = row_class(r) if row_class else ""
+        body.append(f"<tr class='{rc or ''}'>{''.join(cells)}</tr>")
+    return f"<div class='ptw'><table class='ptable'><thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table></div>"
+
+
+def show_table(df, **kw):
+    st.markdown(pretty_table(df, **kw), unsafe_allow_html=True)
+
+
 # ---- images ------------------------------------------------------------------------------------------------
 def shirt_img(p) -> str:
     gk = "_1" if p["position"] == "GKP" else ""
@@ -31,13 +71,14 @@ def shirt_img(p) -> str:
 
 
 def face_html(p, extra_class: str = "") -> str:
-    """Face photo as stacked CSS backgrounds: the first URL that exists wins, failed ones paint nothing
-    (an <img> would show a broken-image icon, and Streamlit strips onerror handlers)."""
-    layers = ",".join(f"url('{u.format(code=p['code'])}')" for u in C.FACE_URLS)
-    n = len(C.FACE_URLS)
-    pos = ",".join(["center top"] * n)
-    size = ",".join(["cover"] * n)
-    return (f"<div class='face {extra_class}' style=\"--faces:{layers};--fpos:{pos};--fsize:{size}\"></div>")
+    """One face photo (the first URL that really exists, see core.images), or a plain silhouette when there is none.
+    Never stacked layers: transparent photo edges used to show the next photo through."""
+    url = images.face_url(p["code"]) if p.get("code") is not None else None
+    if url:
+        bg = f"background-image:url('{url}');background-size:cover;background-position:center top;"
+    else:
+        bg = "background-size:80%;"
+    return f"<div class='face {extra_class}' style=\"{bg}\"></div>"
 
 
 def fdr_class(p) -> str:
@@ -221,24 +262,24 @@ def static_card_html(p: dict, *, tag: str = "", cap: bool = False, vice: bool = 
             f"<div class='popp {fdr_class(p)}'>{esc(p['next_opponent'])}</div></div>")
 
 
-def draw_readonly_squad(info: dict, players):
-    """A pitch + bench for a lineup {pid: {order, is_cap, is_vice}} that can't be edited (the AI's team)."""
+def draw_readonly_squad(info: dict, players, ctx: str = "ai"):
+    """A pitch + bench for a lineup {pid: {order, is_cap, is_vice}} that can't be edited (the AI's team).
+    Cards are clickable: they open the player's profile, exactly like on the Squad tab."""
     rows = players.loc[list(info)].to_dict("index")
     order = sorted(info, key=lambda i: info[i]["order"])
     xi, bench = order[:11], order[11:]
 
     def fn(pid, tag=""):
         v = info[pid]
-        return lambda: st.markdown(static_card_html(rows[pid], tag=tag, cap=v["is_cap"], vice=v["is_vice"]),
-                                   unsafe_allow_html=True)
+        return lambda: player_card(rows[pid], str(pid), ctx, tag=tag, cap=v["is_cap"], vice=v["is_vice"])
 
-    with st.container(key="pitch"):
+    with st.container(key=f"pitch_{ctx}"):
         st.markdown(PITCH_LINES, unsafe_allow_html=True)
         for pos in ("FWD", "MID", "DEF", "GKP"):
             fns = [fn(i) for i in xi if rows[i]["position"] == pos]
             if fns:
                 _row(fns)
-    with st.container(key="bench"):
+    with st.container(key=f"bench_{ctx}"):
         st.markdown("<div class='bench-title'>BENCH</div>", unsafe_allow_html=True)
         _row([fn(i, "GK" if info[i]["order"] == 12 else f"Sub {info[i]['order'] - 12}") for i in bench],
              n_slots=max(4, len(bench)))
