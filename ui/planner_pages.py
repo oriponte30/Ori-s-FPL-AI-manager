@@ -7,7 +7,7 @@ import streamlit as st
 from core import ai_manager, planner, team
 from core import config as C
 
-from .components import esc
+from .components import esc, face_html
 
 _DIFF_BG = {1: "#2ecc71", 2: "#a9e5b8", 3: "#ecf0f1", 4: "#f5b7b1", 5: "#e74c3c"}
 _DIFF_FG = {1: "#0b3d1d", 2: "#0b3d1d", 3: "#2c3e50", 4: "#5a1a14", 5: "#ffffff"}
@@ -90,28 +90,64 @@ def chip_page(out, players):
     st.caption("The 🏆 AI manager plays its chips with the same logic: it waits for the best week and uses them before they expire.")
 
 
+_PRICE_CSS = """<style>
+.pw-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:10px; margin-bottom:10px; }
+.pw-card { display:flex; gap:12px; align-items:center; padding:10px 12px; border-radius:14px; background:rgba(255,255,255,.92);
+  border:1px solid #dfe6e9; border-left:7px solid #b2bec3; box-shadow:0 2px 8px rgba(0,0,0,.08); font-family:'Segoe UI',Tahoma,sans-serif; }
+.pw-card.up { border-left-color:#27ae60; background:linear-gradient(90deg,rgba(46,204,113,.20),rgba(255,255,255,.92) 60%); }
+.pw-card.down { border-left-color:#e74c3c; background:linear-gradient(90deg,rgba(231,76,60,.20),rgba(255,255,255,.92) 60%); }
+.pw-card .face { width:58px; height:58px; }
+.pw-main { flex:1; min-width:0; }
+.pw-name { font-weight:800; font-size:16px; color:#2c3e50; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.pw-sub { font-size:12px; color:#636e72; }
+.pw-row { display:flex; justify-content:space-between; align-items:center; margin-top:4px; font-size:13px; color:#2c3e50; }
+.pw-badge { font-weight:800; font-size:12px; padding:2px 8px; border-radius:999px; color:#fff; background:#95a5a6; white-space:nowrap; }
+.pw-card.up .pw-badge { background:#27ae60; } .pw-card.down .pw-badge { background:#e74c3c; }
+.pw-bar { height:6px; border-radius:3px; background:#dfe6e9; margin-top:6px; overflow:hidden; }
+.pw-bar > div { height:100%; border-radius:3px; }
+.pw-card.up .pw-bar > div { background:#27ae60; } .pw-card.down .pw-bar > div { background:#e74c3c; }
+.pw-net.up { color:#1e8449; font-weight:800; } .pw-net.down { color:#c0392b; font-weight:800; }
+.pw-yours { margin-left:4px; }
+</style>"""
+
+
+def _price_card(r: dict, mine: bool) -> str:
+    cls = "up" if r["pressure"] > 0.3 else "down" if r["pressure"] < -0.3 else ""
+    arrow = "▲" if cls == "up" else "▼" if cls == "down" else "▬"
+    width = int(min(1.0, abs(r["pressure"]) / 2.0) * 100)
+    net = int(r["net"])
+    change = ""
+    if r.get("changed"):
+        change = f" · <b>{'+' if r['changed'] > 0 else ''}{r['changed']:.1f}m</b> this GW"
+    return (f"<div class='pw-card {cls}'>{face_html(r)}<div class='pw-main'>"
+            f"<div class='pw-name'>{esc(r['web_name'])}{'<span class=pw-yours>⭐</span>' if mine else ''}</div>"
+            f"<div class='pw-sub'>{esc(r['team_short'])} · {esc(r['position'])} · £{r['now_cost']:.1f}m · {r['selected_by_percent']:.1f}% owned{change}</div>"
+            f"<div class='pw-row'><span class='pw-net {cls}'>{net:+,} net</span>"
+            f"<span class='pw-badge'>{arrow} {esc(r['signal'])}</span></div>"
+            f"<div class='pw-bar'><div style='width:{width}%'></div></div></div></div>")
+
+
+def _price_grid(df, mine):
+    cards = "".join(_price_card(r, r["id"] in mine) for r in df.to_dict("records"))
+    st.markdown(f"<div class='pw-grid'>{cards}</div>", unsafe_allow_html=True)
+
+
 def price_page(out, players):
     st.markdown("### 💰 Price watch")
     st.warning("A rough guide only. FPL's real price-change formula is secret, so this ranks players by this gameweek's net "
                "transfers relative to how many managers own them. Treat it as a hint, not a prediction.")
+    st.markdown(_PRICE_CSS, unsafe_allow_html=True)
     d = planner.price_watch(players)
     sq = st.session_state.squad
     mine = set(sq.ids) if sq is not None else set()
-    d["Yours"] = d["id"].map(lambda i: "⭐" if i in mine else "")
-
-    def show(df):
-        cols = ["Yours", "web_name", "team_short", "position", "now_cost", "selected_by_percent", "net", "signal"]
-        view = df[cols].rename(columns={"web_name": "Player", "team_short": "Club", "position": "Pos", "now_cost": "Price £m",
-                                        "selected_by_percent": "Owned %", "net": "Net transfers", "signal": "Signal"})
-        st.dataframe(view, hide_index=True, width="stretch")
-
-    t1, t2, t3 = st.tabs(["🔼 Rising", "🔽 Falling", "⭐ Your squad"])
+    n = st.slider("Players to show", 6, 40, 18, key="pw_n")
+    t1, t2, t3 = st.tabs(["🟢 Rising", "🔴 Falling", "⭐ Your squad"])
     with t1:
-        show(d.sort_values("pressure", ascending=False).head(20))
+        _price_grid(d.sort_values("pressure", ascending=False).head(n), mine)
     with t2:
-        show(d.sort_values("pressure").head(20))
+        _price_grid(d.sort_values("pressure").head(n), mine)
     with t3:
         if mine:
-            show(d[d["id"].isin(mine)].sort_values("pressure"))
+            _price_grid(d[d["id"].isin(mine)].sort_values("pressure"), mine)
         else:
             st.info("Load your squad to see which of your players might change price.")
