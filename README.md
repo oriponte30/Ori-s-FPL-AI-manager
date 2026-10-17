@@ -1,4 +1,4 @@
-# Ori's Elite AI FPL Manager (v3)
+# Ori's AI FPL manager (v3)
 
 Streamlit app: load your FPL team, see expected points (xP) for every player, and let an optimiser suggest
 transfers, chips and captaincy.
@@ -158,3 +158,24 @@ first (see "Accounts" above) — without it, accounts live in a local SQLite fil
 * Free-transfer count is estimated from history (editable in the sidebar).
 * Face-image URL for the current season is a best guess; adjust `FACE_URLS` if photos don't show.
 * The defensive-contribution field name in FPL's live API is assumed; the model falls back gracefully if absent.
+
+## Sign in with a phone number or a one-time code
+
+Accounts can have an optional phone number, and you can log in with either the email or the number. "Send me a code"
+(email or text) is switched on by adding settings to Streamlit **Secrets** (they are also read as environment variables):
+
+```toml
+# Email codes (e.g. Gmail: create an "App password" in your Google account)
+SMTP_HOST = "smtp.gmail.com"
+SMTP_PORT = "587"
+SMTP_USER = "you@gmail.com"
+SMTP_PASSWORD = "your-app-password"
+
+# Text-message codes (a Twilio account; texting costs a little per message)
+TWILIO_ACCOUNT_SID = "AC..."
+TWILIO_AUTH_TOKEN = "..."
+TWILIO_FROM = "+1555..."
+```
+
+Without them the code option is hidden and everything else works as before. Numbers typed like `054 123 4567` are read as
+Israeli by default (`FPL_DEFAULT_COUNTRY_CODE` changes that).
