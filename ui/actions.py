@@ -23,6 +23,7 @@ DEFAULTS = dict(
     horizon=C.DEFAULT_HORIZON, half_life=C.DEFAULT_HALF_LIFE, min_value=96.0, db_limit=24, run_counter=0,
     gate_enabled=True, gate_horizon=C.GATE_HORIZON, gate_min_gain=C.GATE_MIN_GAIN, gate_flex=C.GATE_FLEX_BASE,
     user=None, auth_error=None, pending_cookie=None, session_token=None, is_draft=False, recovery_notice=None, reset_result=None,
+    otp_pending=None,
 )
 
 
@@ -45,10 +46,10 @@ def set_approvals(keys, value: bool):
 
 
 # ---- accounts ------------------------------------------------------------------------------------------
-def sign_up(email: str, password: str, team_id: str):
+def sign_up(email: str, password: str, team_id: str, phone: str = ""):
     ss = st.session_state
     try:
-        user = auth.create_user(email, password, team_id)
+        user = auth.create_user(email, password, team_id, phone)
     except auth.AuthError as e:
         ss.auth_error = ("signup", str(e))
         return
@@ -62,13 +63,75 @@ def sign_up(email: str, password: str, team_id: str):
                                                      # straight to the app instead of waiting for another click
 
 
-def log_in(email: str, password: str):
+def log_in(identifier: str, password: str):
     ss = st.session_state
     try:
-        user = auth.authenticate(email, password)
+        user = auth.authenticate(identifier, password)
     except auth.AuthError as e:
         ss.auth_error = ("login", str(e))
         return
+    _finish_login(user)
+
+
+def send_login_code(identifier: str, channel: str, purpose: str = "login"):
+    """Send a one-time code (by email or text). The screen then asks for it."""
+    ss = st.session_state
+    try:
+        auth.request_login_code(identifier, channel)
+    except auth.AuthError as e:
+        ss.auth_error = (purpose, str(e))
+        return
+    ss.auth_error = None
+    ss.otp_pending = {"identifier": identifier.strip(), "channel": channel, "purpose": purpose}
+
+
+def cancel_login_code():
+    st.session_state.otp_pending = None
+
+
+def log_in_with_code(code: str):
+    ss = st.session_state
+    pend = ss.otp_pending
+    if not pend:
+        return
+    try:
+        user = auth.verify_login_code(pend["identifier"], code)
+    except auth.AuthError as e:
+        ss.auth_error = ("login", str(e))
+        return
+    ss.otp_pending = None
+    _finish_login(user)
+
+
+def reset_with_code(code: str, new_password: str, confirm: str):
+    ss = st.session_state
+    pend = ss.otp_pending
+    if not pend:
+        return
+    if new_password != confirm:
+        ss.auth_error = ("forgot", "Passwords don't match.")
+        return
+    try:
+        auth.reset_password_with_emailed_code(pend["identifier"], code, new_password)
+    except auth.AuthError as e:
+        ss.auth_error = ("forgot", str(e))
+        return
+    ss.otp_pending, ss.auth_error, ss.reset_result = None, None, "done"
+
+
+def update_phone():
+    ss = st.session_state
+    try:
+        ss.user.phone = auth.set_phone(ss.user.id, ss.get("account_phone", ""))
+    except auth.AuthError as e:
+        ss.auth_error = ("account", str(e))
+        return
+    ss.auth_error = None
+    flash("Phone number saved." if ss.user.phone else "Phone number removed.")
+
+
+def _finish_login(user):
+    ss = st.session_state
     ss.user, ss.auth_error, ss.reset_result = user, None, None
     _start_session(user)
     ss.team_id_input = user.team_id or ""
@@ -178,6 +241,15 @@ def delete_account(password: str):
     ss.is_draft, ss.auth_error, ss.recovery_notice, ss.reset_result = False, None, None, None
     flash("Your account has been deleted.", "🗑️")
     st.rerun()
+
+
+def update_linked_team_and_phone():
+    ss = st.session_state
+    if (ss.get("account_phone") or "").strip() != (ss.user.phone or ""):
+        update_phone()
+        if ss.auth_error:
+            return
+    update_linked_team()
 
 
 def update_linked_team():
