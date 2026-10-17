@@ -28,11 +28,36 @@ def _mask(identifier: str) -> str:
     return "***" + ident[-3:] if len(ident) > 3 else ident
 
 
+def google_available() -> bool:
+    """'Continue with Google' appears only once the site owner has added an [auth] section to the Streamlit secrets."""
+    try:
+        import authlib  # noqa: F401
+        return "auth" in st.secrets
+    except Exception:                                # noqa: BLE001
+        return False
+
+
+def _google_signed_in_email() -> str | None:
+    try:
+        u = st.user
+        if u.is_logged_in and u.get("email") and u.get("email_verified", True):
+            return str(u.email)
+    except Exception:                                # noqa: BLE001
+        pass
+    return None
+
+
 def auth_gate() -> bool:
     """Renders the login/signup screen if nobody is signed in. Returns True once a user IS signed in."""
     ss = st.session_state
     if ss.user is not None:
         return True
+    if google_available():
+        email = _google_signed_in_email()
+        if email:
+            actions.log_in_with_google(email)        # reruns the script on success
+            if ss.user is not None:
+                return True
 
     st.markdown(_LOGIN_CSS + "<div class='login-hero'>"
                 "<h1>⚽ Ori's AI FPL manager</h1>"
@@ -41,6 +66,11 @@ def auth_gate() -> bool:
     _, col, _ = st.columns([1, 1.3, 1])
     with col:
         with st.container(border=True):
+            if google_available():
+                st.button("Continue with Google", on_click=st.login, icon=":material/login:", type="primary",
+                          width="stretch", key="google_login",
+                          help="One tap - no password. Works with the email you already signed up with.")
+                st.markdown("<div class='or-line'>OR USE A PASSWORD</div>", unsafe_allow_html=True)
             tabs = st.tabs(["Log in", "Sign up", "Forgot password"])
             with tabs[0]:
                 _login_form()
@@ -74,6 +104,8 @@ def _login_form():
         actions.log_in(ident, pw)
     if ss.auth_error and ss.auth_error[0] == "login":
         st.error(ss.auth_error[1])
+    st.caption("📱 Signed up with just an email? Log in with it once, then add your phone number and you can use that "
+               "from then on.")
 
     st.markdown("<div class='or-line'>OR</div>", unsafe_allow_html=True)
     if not auth.code_channels():
@@ -184,6 +216,24 @@ def recovery_notice():
                  "It is shown **once** — write it down or save it in a password manager now.")
         st.code(ss.recovery_notice, language=None)
         wide_button("✅ I've saved it", on_click=actions.dismiss_recovery_notice, type="primary")
+
+
+def phone_nudge():
+    """A slim one-line prompt for signed-in accounts that have no phone number yet."""
+    ss = st.session_state
+    if ss.user is None or ss.user.phone or ss.phone_nudge_hidden:
+        return
+    with st.container(border=True, key="phone_nudge"):
+        st.markdown("**📱 Add your phone number** - then you can log in with it instead of your email.")
+        c1, c2, c3 = st.columns([3, 1, 1], vertical_alignment="bottom")
+        c1.text_input("Phone number", key="nudge_phone", placeholder="054 123 4567 or +972 54 123 4567",
+                      label_visibility="collapsed")
+        with c2:
+            wide_button("Save", on_click=actions.add_phone_now, key="nudge_save", type="primary")
+        with c3:
+            wide_button("Not now", on_click=actions.dismiss_phone_nudge, key="nudge_hide")
+        if ss.auth_error and ss.auth_error[0] == "nudge":
+            st.error(ss.auth_error[1])
 
 
 def account_panel():
