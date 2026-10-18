@@ -139,3 +139,13 @@ def fetch_entry_picks(team_id: int, gw: int):
 
 def fetch_entry_transfers(team_id: int) -> list:
     return get_json(f"entry/{int(team_id)}/transfers/")
+
+
+def fetch_entry(team_id: int) -> dict:
+    """A team's profile, including the leagues it is in."""
+    return get_json(f"entry/{int(team_id)}/")
+
+
+def fetch_league_standings(league_id: int, page: int = 1) -> dict:
+    """One page (50 rows) of a classic league's table."""
+    return get_json(f"leagues-classic/{int(league_id)}/standings/?page_standings={int(page)}")
