@@ -126,6 +126,99 @@ APP_CSS = f"""
 .ptable .pos {{ color: #1e8449; font-weight: 800; }} .ptable .neg {{ color: #c0392b; font-weight: 800; }}
 .legend {{ color: #5d6d7e; font-size: 13px; margin: 2px 0 10px; }}
 
+/* ---------- stat tiles, section headings ---------- */
+.tiles {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 6px 0 16px; font-family: 'Segoe UI', Tahoma, sans-serif; }}
+.tile {{ background: rgba(255,255,255,.94); border: 1px solid #e3e8ee; border-top: 4px solid #b2bec3; border-radius: 16px; padding: 12px 16px 12px; box-shadow: 0 4px 14px rgba(0,0,0,.07); }}
+.tile.good {{ border-top-color: #27ae60; }} .tile.bad {{ border-top-color: #e74c3c; }} .tile.gold {{ border-top-color: #f1c40f; }} .tile.blue {{ border-top-color: #2e86de; }}
+.tile .tl {{ font-size: 11.5px; font-weight: 800; letter-spacing: .7px; text-transform: uppercase; color: #6b7a89; }}
+.tile .tv {{ font-size: 30px; font-weight: 900; line-height: 1.15; color: #1b2733; font-variant-numeric: tabular-nums; }}
+.tile.good .tv {{ color: #1e8449; }} .tile.bad .tv {{ color: #c0392b; }}
+.tile .ts {{ font-size: 12.5px; color: #6b7a89; margin-top: 1px; }}
+.sec-h {{ display: flex; align-items: baseline; gap: 10px; margin: 22px 0 8px; font-family: 'Segoe UI', Tahoma, sans-serif; flex-wrap: wrap; }}
+.sec-ic {{ font-size: 22px; }} .sec-t {{ font-size: 21px; font-weight: 900; color: #1b2733; }} .sec-s {{ font-size: 13px; color: #6b7a89; }}
+.sec-h::after {{ content: ""; flex: 1; min-width: 40px; height: 3px; border-radius: 3px; background: linear-gradient(90deg, #e74c3c, rgba(231,76,60,0)); align-self: center; }}
+[class*="st-key-chart_"] {{ background: rgba(255,255,255,.94); border: 1px solid #e3e8ee; border-radius: 18px; padding: 14px 18px 8px; box-shadow: 0 4px 16px rgba(0,0,0,.07); }}
+.ch-t {{ font-weight: 900; font-size: 15px; color: #1b2733; font-family: 'Segoe UI', Tahoma, sans-serif; }} .ch-s {{ font-size: 12.5px; color: #6b7a89; margin-bottom: 4px; font-family: 'Segoe UI', Tahoma, sans-serif; }}
+
+/* ---------- moves checklist (numbered timeline) ---------- */
+.mv {{ font-family: 'Segoe UI', Tahoma, sans-serif; margin: 6px 0 12px; color: #1b2733; }}
+.mv-top {{ display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }}
+.mv-chip {{ background: #fff; border: 1px solid #e3e8ee; border-radius: 999px; padding: 5px 14px; font-weight: 800; font-size: 13.5px; box-shadow: 0 2px 6px rgba(0,0,0,.05); }}
+.mv-chip.ok {{ background: #e3f8ec; border-color: #27ae60; color: #14532d; }} .mv-chip.bad {{ background: #fdecea; border-color: #e74c3c; color: #a93226; }} .mv-chip.gold {{ background: #fff4d6; border-color: #f1c40f; color: #7a5a00; }}
+.mv-steps {{ position: relative; display: flex; flex-direction: column; gap: 14px; }}
+.mv-steps::before {{ content: ""; position: absolute; left: 17px; top: 18px; bottom: 18px; width: 3px; background: linear-gradient(#e74c3c, #ffb3a8); border-radius: 3px; opacity: .55; }}
+.mv-step {{ position: relative; padding-left: 52px; }}
+.mv-num {{ position: absolute; left: 0; top: 6px; width: 36px; height: 36px; border-radius: 50%; background: linear-gradient(135deg, #e74c3c, #ff7b6b); color: #fff; font-weight: 900; font-size: 16px; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 10px rgba(231,76,60,.4); border: 3px solid #fff; box-sizing: border-box; }}
+.mv-card {{ background: rgba(255,255,255,.95); border: 1px solid #e3e8ee; border-radius: 16px; padding: 12px 16px 14px; box-shadow: 0 4px 14px rgba(0,0,0,.07); }}
+.mv-h {{ display: flex; align-items: baseline; gap: 10px; font-weight: 900; font-size: 17px; margin-bottom: 10px; flex-wrap: wrap; }}
+.mv-sub {{ font-size: 12.5px; font-weight: 600; color: #6b7a89; }}
+.mv-pill {{ margin-left: auto; border-radius: 999px; padding: 2px 11px; font-size: 12.5px; font-weight: 800; color: #fff; align-self: center; }}
+.mv-pill.ok {{ background: #1e8449; }} .mv-pill.bad {{ background: #e74c3c; }}
+.mv-tr {{ display: flex; align-items: stretch; gap: 8px; margin-top: 8px; flex-wrap: wrap; }}
+.mv-tr:first-of-type {{ margin-top: 0; }}
+.mv-out, .mv-in {{ position: relative; flex: 1 1 230px; display: flex; align-items: center; gap: 10px; border-radius: 14px; padding: 8px 12px; border: 1px solid transparent; }}
+.mv-out {{ background: linear-gradient(90deg, rgba(231,76,60,.16), rgba(255,255,255,.9)); border-color: rgba(231,76,60,.35); border-left: 5px solid #e74c3c; }}
+.mv-in {{ background: linear-gradient(90deg, rgba(46,204,113,.20), rgba(255,255,255,.9)); border-color: rgba(39,174,96,.4); border-left: 5px solid #27ae60; }}
+.mv-out img.shirt, .mv-in img.shirt {{ width: 34px; height: auto; flex: none; }}
+.mv-pn {{ display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }} .mv-pn b {{ font-size: 16px; font-weight: 900; }} .mv-pn i {{ font-style: normal; font-size: 12.5px; color: #6b7a89; font-weight: 600; }}
+.mv-tag {{ margin-left: auto; font-size: 10.5px; font-weight: 900; letter-spacing: 1.2px; padding: 2px 9px; border-radius: 999px; color: #fff; }}
+.mv-out .mv-tag {{ background: #e74c3c; }} .mv-in .mv-tag {{ background: #27ae60; }}
+.mv-arrow {{ align-self: center; color: #e74c3c; font-weight: 900; font-size: 18px; }}
+.mv-caps {{ display: flex; gap: 12px; flex-wrap: wrap; }}
+.mv-capcard {{ display: flex; align-items: center; gap: 12px; flex: 1 1 240px; background: linear-gradient(90deg, rgba(241,196,15,.22), rgba(255,255,255,.9)); border: 1px solid #f1c40f; border-radius: 14px; padding: 8px 14px; }}
+.mv-capcard.vc {{ background: linear-gradient(90deg, rgba(178,190,195,.25), rgba(255,255,255,.9)); border-color: #b2bec3; }}
+.mv-capcard .face {{ width: 52px; height: 52px; }} .mv-capcard b {{ font-size: 17px; font-weight: 900; margin-left: 6px; }} .mv-capcard i {{ display: block; font-style: normal; font-size: 12.5px; color: #6b7a89; font-weight: 600; }}
+.mv-cap {{ display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: #111; color: #00ff85; font-weight: 900; font-size: 12px; border: 2px solid #00ff85; box-sizing: border-box; }}
+.mv-cap.vc {{ color: #fff; border-color: #888; }}
+.mv-line {{ display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 5px 0; border-top: 1px dashed #e3e8ee; }} .mv-line:first-child {{ border-top: none; }}
+.mv-pos {{ width: 44px; text-align: center; font-size: 11px; font-weight: 900; letter-spacing: .5px; border-radius: 8px; padding: 3px 0; color: #fff; background: #636e72; margin-right: 4px; }}
+.mv-pos.GKP {{ background: #f39c12; }} .mv-pos.DEF {{ background: #2e86de; }} .mv-pos.MID {{ background: #27ae60; }} .mv-pos.FWD {{ background: #e74c3c; }}
+.mv-pl {{ display: flex; flex-wrap: wrap; gap: 8px; }}
+.mv-p {{ background: #eef2f7; border-radius: 999px; padding: 4px 13px; font-weight: 800; font-size: 14px; }}
+.mv-p-b {{ background: #1b2733; color: #fff; border-radius: 999px; padding: 4px 12px 4px 6px; font-weight: 800; font-size: 14px; display: inline-flex; align-items: center; gap: 7px; }}
+.mv-p-b em {{ font-style: normal; background: #00ff85; color: #111; border-radius: 50%; width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 900; }}
+.mv-p-b small {{ color: #8fa1b3; font-size: 11px; font-weight: 700; }}
+
+/* ---------- planner week cards ---------- */
+[class*="st-key-wk_"] {{ background: rgba(255,255,255,.95); border: 1px solid #e3e8ee; border-left: 6px solid #e74c3c; border-radius: 18px; padding: 14px 18px 12px; box-shadow: 0 4px 16px rgba(0,0,0,.08); margin-bottom: 8px; }}
+.wk-h {{ display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-family: 'Segoe UI', Tahoma, sans-serif; }}
+.wk-gw {{ background: linear-gradient(135deg, #e74c3c, #ff7b6b); color: #fff; font-weight: 900; font-size: 15px; border-radius: 12px; padding: 5px 14px; box-shadow: 0 3px 8px rgba(231,76,60,.35); }}
+.wk-t {{ font-weight: 900; font-size: 18px; color: #1b2733; }}
+.wk-pill {{ border-radius: 999px; padding: 3px 12px; font-size: 13px; font-weight: 800; background: #eef2f7; color: #2c3e50; }}
+.wk-pill.good {{ background: #e3f8ec; color: #14532d; }} .wk-pill.bad {{ background: #fdecea; color: #a93226; }}
+.wk-sub {{ color: #6b7a89; font-size: 13px; margin: 6px 0 4px; font-family: 'Segoe UI', Tahoma, sans-serif; }}
+.wk-foot {{ margin-top: 8px; padding-top: 8px; border-top: 1px dashed #e3e8ee; color: #44525f; font-size: 13.5px; font-family: 'Segoe UI', Tahoma, sans-serif; }}
+.wk-foot b {{ color: #1b2733; }}
+
+/* ---------- season rows ---------- */
+.aud {{ display: flex; flex-direction: column; gap: 8px; font-family: 'Segoe UI', Tahoma, sans-serif; margin: 6px 0 12px; }}
+.aud-r {{ display: flex; align-items: center; gap: 10px; background: rgba(255,255,255,.95); border: 1px solid #e3e8ee; border-radius: 14px; padding: 8px 12px; box-shadow: 0 3px 10px rgba(0,0,0,.05); flex-wrap: wrap; color: #1b2733; }}
+.aud-gw {{ background: #1b2733; color: #00ff85; font-weight: 900; font-size: 12.5px; border-radius: 9px; padding: 4px 10px; min-width: 46px; text-align: center; }}
+.aud-p {{ flex: 1 1 150px; border-radius: 10px; padding: 5px 11px; font-weight: 800; font-size: 14.5px; display: flex; justify-content: space-between; gap: 8px; border-left: 4px solid; }}
+.aud-p i {{ font-style: normal; font-weight: 700; font-size: 12.5px; color: #5d6d7e; white-space: nowrap; }}
+.aud-p.out {{ background: #fdecea; border-color: #e74c3c; }} .aud-p.in {{ background: #e8f8ef; border-color: #27ae60; }} .aud-p.cap {{ background: #fff4d6; border-color: #f1c40f; }} .aud-p.best {{ background: #eef2f7; border-color: #b2bec3; }}
+.aud-ar {{ color: #e74c3c; font-weight: 900; }}
+.aud-d {{ min-width: 54px; text-align: center; border-radius: 999px; padding: 3px 11px; font-weight: 900; font-size: 14px; background: #eef2f7; color: #44525f; }}
+.aud-d.pos {{ background: #27ae60; color: #fff; }} .aud-d.neg {{ background: #e74c3c; color: #fff; }}
+.lg {{ display: flex; flex-direction: column; gap: 6px; font-family: 'Segoe UI', Tahoma, sans-serif; margin: 6px 0 14px; }}
+.lg-r {{ display: grid; grid-template-columns: 40px minmax(150px, 2fr) 70px 80px 64px minmax(110px, 1.3fr) minmax(90px, 1fr) minmax(90px, 1fr); gap: 10px; align-items: center; background: rgba(255,255,255,.95); border: 1px solid #e3e8ee; border-radius: 14px; padding: 8px 14px; color: #1b2733; box-shadow: 0 3px 10px rgba(0,0,0,.05); font-size: 14px; }}
+.lg-r.hd {{ background: linear-gradient(90deg, #e74c3c, #ff7b6b); color: #fff; font-size: 11.5px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase; box-shadow: none; border: none; padding: 7px 14px; }}
+.lg-r.me {{ background: linear-gradient(90deg, rgba(46,204,113,.28), rgba(255,255,255,.95)); border-color: #27ae60; border-left: 6px solid #27ae60; }}
+.lg-rk {{ width: 30px; height: 30px; border-radius: 50%; background: #eef2f7; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 13px; }}
+.lg-rk.g1 {{ background: #f1c40f; }} .lg-rk.g2 {{ background: #cfd6dd; }} .lg-rk.g3 {{ background: #e0a370; }}
+.lg-m b {{ display: block; font-weight: 900; }} .lg-m i {{ font-style: normal; color: #6b7a89; font-size: 12px; }}
+.lg-n {{ text-align: right; font-weight: 800; font-variant-numeric: tabular-nums; }}
+.lg-gap {{ text-align: center; border-radius: 999px; padding: 2px 8px; font-weight: 800; font-size: 13px; background: #eef2f7; }} .lg-gap.pos {{ background: #e3f8ec; color: #14532d; }} .lg-gap.neg {{ background: #fdecea; color: #a93226; }}
+.lg-cap {{ font-weight: 700; }}
+.lg-ov {{ display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 800; }}
+.lg-ov .bar {{ flex: 1; height: 8px; border-radius: 6px; background: #e6ebf1; overflow: hidden; }} .lg-ov .bar > div {{ height: 100%; background: linear-gradient(90deg, #2e86de, #74b9ff); }}
+.lg-ch {{ display: flex; gap: 4px; flex-wrap: wrap; }} .lg-ch span {{ background: #1b2733; color: #00ff85; border-radius: 6px; padding: 1px 6px; font-size: 11px; font-weight: 900; }}
+.own-r {{ display: flex; align-items: center; gap: 10px; background: rgba(255,255,255,.95); border: 1px solid #e3e8ee; border-radius: 12px; padding: 7px 12px; margin-bottom: 6px; font-family: 'Segoe UI', Tahoma, sans-serif; color: #1b2733; }}
+.own-r b {{ min-width: 110px; font-weight: 900; }} .own-r .bar {{ flex: 1; height: 9px; background: #e6ebf1; border-radius: 6px; overflow: hidden; }} .own-r .bar > div {{ height: 100%; border-radius: 6px; }}
+.own-r.dif .bar > div {{ background: linear-gradient(90deg, #27ae60, #7bed9f); }} .own-r.tpl .bar > div {{ background: linear-gradient(90deg, #e74c3c, #ff9f93); }}
+.own-r span {{ font-weight: 800; font-size: 13px; min-width: 44px; text-align: right; }} .own-r em {{ font-style: normal; background: #1b2733; color: #00ff85; font-size: 12px; font-weight: 800; border-radius: 8px; padding: 2px 8px; }}
+@media (max-width: 900px) {{ .lg-r {{ grid-template-columns: 34px 1fr 60px 70px; }} .lg-r > :nth-child(n+5) {{ display: none; }} }}
+
 /* ---------- squad health, captain picker, compare ---------- */
 .hl {{ background: rgba(255,255,255,.93); border: 2px solid #f0a500; border-left: 8px solid #e67e22; border-radius: 16px; padding: 12px 18px; margin: 6px 0 14px; font-family: 'Segoe UI', Tahoma, sans-serif; box-shadow: 0 4px 16px rgba(0,0,0,.07); }}
 .hl-h {{ font-weight: 900; font-size: 17px; color: #7a4a00; margin-bottom: 6px; }}
