@@ -194,7 +194,7 @@ APP_CSS = f"""
 .wi-pts {{ font-weight: 900; font-size: 16px; min-width: 84px; }} .wi-pts i {{ font-style: normal; color: #e74c3c; }} .wi-pts b {{ color: #1b2733; }}
 .wi-notes {{ flex: 1 1 200px; display: flex; flex-wrap: wrap; gap: 6px; }}
 .wi-n {{ border-radius: 999px; padding: 3px 11px; font-size: 13px; font-weight: 800; background: #eef2f7; color: #2c3e50; }}
-.wi-n.t {{ background: #e3f0ff; color: #0b4a99; }} .wi-n.l {{ background: #e8f8ef; color: #14532d; }} .wi-n.c {{ background: #fff4d6; color: #7a5a00; }}
+.wi-n.t {{ background: #e3f0ff; color: #0b4a99; }} .wi-n.l {{ background: #e8f8ef; color: #14532d; }} .wi-n.c {{ background: #fff4d6; color: #7a5a00; }} .wi-n.h {{ background: #fdecea; color: #a93226; }}
 
 /* ---------- season rows ---------- */
 .aud {{ display: flex; flex-direction: column; gap: 8px; font-family: 'Segoe UI', Tahoma, sans-serif; margin: 6px 0 12px; }}
@@ -301,8 +301,54 @@ table.cmp td.win {{ background: rgba(46,204,113,.22); color: #14532d; font-weigh
 .obs-n {{ color: #fff; font-size: 24px; font-weight: 900; }} .obs-t {{ color: #00ff85; font-size: 14px; font-weight: 700; margin-left: 10px; }}
 .obs-s {{ color: #cfd8e3; font-size: 14px; }} .obs-s b {{ color: #fff; }}
 
+/* ---------- What-if: visual player picker, change list, chart ---------- */
+.st-key-wi_edit {{ background: rgba(255,255,255,.95); border: 1px solid #e3e8ee; border-radius: 20px; padding: 16px 18px 14px; box-shadow: 0 6px 20px rgba(0,0,0,.07); }}
+.st-key-wi_mode {{ margin-bottom: 8px; }}
+.st-key-wi_mode button p {{ font-size: 15px; font-weight: 800; }}
+.st-key-wi_mode button[aria-checked="true"], .st-key-wi_mode button[aria-pressed="true"], .st-key-wi_mode button[data-selected="true"] {{ background: #1b2733 !important; border-color: #1b2733 !important; }}
+.st-key-wi_mode button[aria-checked="true"] p, .st-key-wi_mode button[aria-pressed="true"] p, .st-key-wi_mode button[data-selected="true"] p {{ color: #00ff85 !important; }}
+.wp-step {{ display: flex; align-items: center; gap: 10px; font-weight: 900; font-size: 16px; color: #1b2733; margin: 10px 0 8px; font-family: 'Segoe UI', Tahoma, sans-serif; }}
+.wp-step b {{ width: 26px; height: 26px; border-radius: 50%; background: linear-gradient(135deg, #e74c3c, #ff7b6b); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; box-shadow: 0 3px 8px rgba(231,76,60,.35); }}
+.wp-step i {{ font-style: normal; font-weight: 600; font-size: 12.5px; color: #6b7a89; }}
+.wp {{ pointer-events: none; position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; background: #fff; border: 2px solid #e3e8ee; border-radius: 16px; padding: 10px 4px 9px; box-shadow: 0 2px 8px rgba(0,0,0,.05); transition: all .15s ease; box-sizing: border-box; width: 100%; font-family: 'Segoe UI', Tahoma, sans-serif; }}
+.wp .face {{ width: 62px; height: 62px; border-color: #fff; box-shadow: 0 3px 10px rgba(0,0,0,.18); }}
+.wp-n {{ font-weight: 900; font-size: 14px; color: #1b2733; line-height: 1.15; margin-top: 4px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
+.wp-m {{ font-size: 11px; font-weight: 700; color: #6b7a89; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }}
+.wp-pts {{ margin-top: 3px; font-size: 12px; font-weight: 900; border-radius: 999px; padding: 1px 10px; background: #eef2f7; color: #44525f; }}
+.wp-pts.hi {{ background: #27ae60; color: #fff; }} .wp-pts.lo {{ background: #fdecea; color: #a93226; }}
+.wp-c {{ position: absolute; top: 6px; right: 8px; min-width: 20px; height: 20px; border-radius: 50%; background: #111; color: #00ff85; font-weight: 900; font-size: 11px; display: flex; align-items: center; justify-content: center; border: 2px solid #00ff85; box-sizing: border-box; }}
+.wp-c.v {{ color: #fff; border-color: #888; }}
+.wp-ok {{ position: absolute; top: 6px; left: 8px; width: 20px; height: 20px; border-radius: 50%; color: #fff; font-weight: 900; font-size: 12px; display: none; align-items: center; justify-content: center; }}
+[class*="st-key-card_wp_"] {{ position: relative; }}
+[class*="st-key-card_wp_"]:hover .wp {{ border-color: #b2bec3; transform: translateY(-2px); box-shadow: 0 8px 18px rgba(0,0,0,.13); }}
+.wp.on {{ transform: translateY(-2px); }} .wp.on .wp-ok {{ display: flex; }}
+.wp.red.on {{ border-color: #e74c3c; background: linear-gradient(#fff, #fdecea); box-shadow: 0 8px 20px rgba(231,76,60,.28); }} .wp.red .wp-ok {{ background: #e74c3c; }}
+.wp.green.on {{ border-color: #27ae60; background: linear-gradient(#fff, #e8f8ef); box-shadow: 0 8px 20px rgba(39,174,96,.28); }} .wp.green .wp-ok {{ background: #27ae60; }}
+.wp.gold.on {{ border-color: #f1c40f; background: linear-gradient(#fff, #fff4d6); box-shadow: 0 8px 20px rgba(241,196,15,.35); }} .wp.gold .wp-ok {{ background: #e1a800; }}
+.wp.bench {{ background: #f6f8fb; }}
+[class*="st-key-wp_grid"] [data-testid="stHorizontalBlock"] {{ flex-wrap: nowrap !important; gap: 8px !important; margin-bottom: 8px; }}
+[class*="st-key-wp_grid"] [data-testid="stColumn"] {{ min-width: 0 !important; flex: 1 1 0 !important; width: auto !important; }}
+.wp-prev {{ display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 0 6px; }}
+.wp-prev .mv-out, .wp-prev .mv-in {{ flex: 1 1 200px; }}
+.wp-prev .face {{ width: 46px; height: 46px; border-width: 2px; }}
+.wp-hint {{ font-size: 13px; color: #6b7a89; font-weight: 600; margin: 2px 0 6px; font-family: 'Segoe UI', Tahoma, sans-serif; }}
+.wp-pp {{ display: inline-flex; align-items: center; gap: 7px; border-radius: 999px; padding: 3px 12px 3px 4px; font-weight: 800; font-size: 14px; border: 1px solid transparent; font-family: 'Segoe UI', Tahoma, sans-serif; }}
+.wp-pp .face {{ width: 28px; height: 28px; border-width: 1px; }}
+.wp-pp.out {{ background: #fdecea; border-color: #f5b7b1; color: #922b21; }} .wp-pp.in {{ background: #e8f8ef; border-color: #a9dfbf; color: #14532d; }}
+.wp-pp.cap {{ background: #fff4d6; border-color: #f1c40f; color: #7a5a00; }} .wp-pp.sit {{ background: #eef2f7; border-color: #d5dbe3; color: #44525f; }}
+.wp-chg {{ flex: 1 1 200px; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }}
+.wp-chg .ar {{ color: #e74c3c; font-weight: 900; }}
+.wp-kind {{ font-size: 11px; font-weight: 900; letter-spacing: .8px; color: #6b7a89; text-transform: uppercase; }}
+.ch-h {{ display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }}
+.ch-pill {{ border-radius: 999px; padding: 4px 14px; font-weight: 900; font-size: 15px; color: #fff; font-family: 'Segoe UI', Tahoma, sans-serif; background: #636e72; }}
+.ch-pill.pos {{ background: linear-gradient(135deg, #1e8449, #2ecc71); }} .ch-pill.neg {{ background: linear-gradient(135deg, #c0392b, #ff7b6b); }}
+.ch-leg {{ display: flex; gap: 14px; font-size: 12.5px; color: #6b7a89; font-weight: 700; margin: 2px 0 2px; font-family: 'Segoe UI', Tahoma, sans-serif; }}
+.ch-leg i {{ display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }}
+
 /* ---------- small screens ---------- */
 @media (max-width: 700px) {{
+  .wp .face {{ width: 44px; height: 44px; }} .wp-n {{ font-size: 11px; }} .wp-m {{ font-size: 9.5px; }} .wp-pts {{ font-size: 10.5px; padding: 1px 6px; }}
+  [class*="st-key-wp_grid"] [data-testid="stHorizontalBlock"] {{ gap: 4px !important; }}
   .block-container {{ padding-left: .6rem; padding-right: .6rem; }}
   .top-card {{ padding: 12px 14px; }} .top-card h1 {{ font-size: 1.5rem; }} .top-card .stats {{ text-align: left; }}
   [class*="st-key-pitch"], [class*="st-key-bench"] {{ padding-left: 2px; padding-right: 2px; }}
