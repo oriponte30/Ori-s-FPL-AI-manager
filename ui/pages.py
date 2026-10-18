@@ -14,7 +14,7 @@ from core.model import safe_xp
 from core.model import plan_scores
 from core.squad import Squad
 
-from . import actions, data
+from . import actions, data, extra_pages
 from .components import (breakdown_html, draw_squad, esc, face_html, show_table, insight_notes, market_card, rating_card, state_icon,
                          wide_button)
 
@@ -81,13 +81,19 @@ def squad_page(out, players, horizon):
         with c2:
             wide_button("Cancel swap", on_click=actions.cancel_swap)
 
+    if complete and not ss.is_draft:
+        extra_pages.health_banner(out, players, sq)
     draw_squad(sq, players, "pitch")
     st.markdown("<div class='legend'>Cards show £ price · <b>xP</b> = this model's expected points next gameweek · "
                 "🚑 doubtful/injured · 🔥/❄️ form hotter/colder than the season · C/V captain/vice.</div>",
                 unsafe_allow_html=True)
+    if complete:
+        extra_pages.captain_panel(out, players, sq)
 
     if complete and not ss.is_draft:
         _moves_checklist(sq, players, out)
+
+    extra_pages.share_panel(out, players, sq)
 
     with st.expander("📋 Squad table (xP by gameweek)"):
         t = players.loc[sq.ids].copy()
