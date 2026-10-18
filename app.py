@@ -23,10 +23,10 @@ from core import config as C  # noqa: E402
 from core.model import safe_xp  # noqa: E402
 from core.squad import Squad  # noqa: E402
 from core import auth as auth_core  # noqa: E402
-from ui import actions, ai_page, data, pages, planner_pages, session_cookie  # noqa: E402
+from ui import actions, ai_page, data, extra_pages, pages, planner_pages, session_cookie  # noqa: E402
 from ui.auth_pages import account_panel, auth_gate, phone_nudge, recovery_notice  # noqa: E402
 from ui.components import header, wide_button  # noqa: E402
-from ui.styles import APP_CSS  # noqa: E402
+from ui.styles import APP_CSS, DARK_CSS  # noqa: E402
 
 
 def deadline_text(out) -> str:
@@ -52,6 +52,7 @@ def deadline_text(out) -> str:
 def sidebar(out, players):
     ss = st.session_state
     with st.sidebar:
+        st.toggle("🌙 Dark mode", key="dark")
         st.header("⚙️ Team settings")
         account_panel()
         if ss.sync_error:
@@ -87,6 +88,8 @@ def sidebar(out, players):
 
 def main():
     st.markdown(APP_CSS, unsafe_allow_html=True)
+    if st.session_state.get("dark"):
+        st.markdown(DARK_CSS, unsafe_allow_html=True)
     auth_core.init_db()
     actions.init_state()
     ss = st.session_state
@@ -138,7 +141,7 @@ def main():
     # ---- main pages (only the active one renders, so every click is fast) ------------------------------
     labels = [actions.PAGE_AI, actions.PAGE_FIX, actions.PAGE_PRICE, actions.PAGE_DB, actions.PAGE_SLEEP]
     if sq is not None:
-        labels = [actions.PAGE_SQUAD, actions.PAGE_LAB, actions.PAGE_CHIPS] + labels
+        labels = [actions.PAGE_SQUAD, actions.PAGE_LAB, actions.PAGE_CHIPS, actions.PAGE_PLAN, actions.PAGE_SEASON] + labels
     else:
         c1, c2 = st.columns([3, 1.3])
         with c1:
@@ -169,8 +172,12 @@ def main():
         planner_pages.price_page(out, players)
     elif page == actions.PAGE_AI:
         ai_page.ai_page(out, players)
+    elif page == actions.PAGE_PLAN:
+        extra_pages.planner_page(out, players)
+    elif page == actions.PAGE_SEASON:
+        extra_pages.season_page(out, players)
     elif page == actions.PAGE_DB:
-        pages.db_page(out, players)
+        extra_pages.players_page(out, players)
     else:
         pages.sleepers_page(out, players)
 
