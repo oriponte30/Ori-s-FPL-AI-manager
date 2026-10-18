@@ -24,7 +24,7 @@ DEFAULTS = dict(
     horizon=C.DEFAULT_HORIZON, half_life=C.DEFAULT_HALF_LIFE, min_value=96.0, db_limit=24, run_counter=0,
     gate_enabled=True, gate_horizon=C.GATE_HORIZON, gate_min_gain=C.GATE_MIN_GAIN, gate_flex=C.GATE_FLEX_BASE,
     user=None, auth_error=None, pending_cookie=None, session_token=None, is_draft=False, recovery_notice=None, reset_result=None,
-    otp_pending=None, phone_nudge_hidden=False, plan_loaded=False, plan_snapshot=None, dark=False, tg_error=None,
+    otp_pending=None, phone_nudge_hidden=False, plan_loaded=False, plan_snapshot=None, dark=False, tg_error=None, observe=None, profile_ro=None, wi=None,
 )
 
 
@@ -395,6 +395,34 @@ def open_profile(pid: int):
 
 def close_profile():
     st.session_state.selected = None
+    st.session_state.profile_ro = None
+
+
+def open_rival(entry: int, manager: str, team: str, rank, total, last, gw: int, chip, picks: list, me: bool = False):
+    """Start viewing another manager's squad (read-only). Everything else in the app is hidden until close_rival()."""
+    ss = st.session_state
+    info = {int(p["element"]): {"order": int(p["position"]), "is_cap": bool(p.get("is_captain")), "is_vice": bool(p.get("is_vice_captain"))}
+            for p in picks}
+    ss.observe = {"entry": int(entry), "manager": manager, "team": team, "rank": rank, "total": total, "last": last,
+                  "gw": int(gw), "chip": chip, "info": info, "me": bool(me)}
+    ss.selected, ss.view, ss.mode = None, None, None
+
+
+def close_rival():
+    ss = st.session_state
+    ss.observe, ss.selected = None, None
+    ss.page = PAGE_SEASON
+
+
+def open_rival_by_entry(entry: int, gw: int):
+    """Button callback: look the manager up in the league data that is already cached for this page."""
+    ss = st.session_state
+    d = ss.get("league_cache") or {}
+    r = (d.get("rows") or {}).get(int(entry))
+    pk = (d.get("picks") or {}).get(int(entry))
+    if r and pk:
+        open_rival(entry, r["manager"], r["team"], r["rank"], r["total"], r["last"], gw, pk.get("active_chip"),
+                   pk.get("picks", []), me=bool(r.get("me")))
 
 
 def open_market(pos: str):
@@ -419,6 +447,7 @@ def on_card_click(ctx: str, pid: int):
         else:
             flash(msg, "❌")
         return
+    ss.profile_ro = "⬅️ Back to the time machine" if ctx == "wi" else None
     ss.selected = int(pid)
 
 
