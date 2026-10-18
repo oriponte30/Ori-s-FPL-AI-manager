@@ -223,24 +223,44 @@ def _pts_lookup(live: pd.DataFrame) -> dict:
     return {(int(g), int(i)): float(p) for g, i, p in zip(live["gw"], live["id"], live["total_points"])}
 
 
-def transfer_audit(transfers: list, live: pd.DataFrame, players, last_finished: int, window: int = 5) -> dict:
-    """Did each transfer pay off? Compares the points of the player bought with the player sold over the `window`
-    gameweeks from the transfer (or as many as have been played)."""
+def transfer_audit(transfers: list, live: pd.DataFrame, players, last_finished: int, window: int = 5,
+                   picks_by_gw: dict | None = None) -> dict:
+    """Did each transfer pay off? A starter-for-starter comparison.
+
+    For each of the `window` gameweeks from the transfer, the player bought only counts in the weeks he was really in
+    your starting XI; his points are set against the points the player sold would have scored in those same weeks
+    (the slot he would have kept). Weeks the new player sat on your bench change nothing, so they are left out and just
+    reported (a goal from your bench is no help). `picks_by_gw` is {gw: /entry/<id>/event/<gw>/picks/ JSON}; without it
+    every week counts as started (the old, simpler behaviour)."""
     look = _pts_lookup(live)
+    name = lambda x: players.at[x, "web_name"] if x in players.index else f"#{x}"          # noqa: E731
     rows = []
     for t in sorted(transfers, key=lambda t: (int(t["event"]), int(t.get("element_in", 0)))):
         ev, i, o = int(t["event"]), int(t["element_in"]), int(t["element_out"])
         gws = [g for g in range(ev, min(ev + window - 1, last_finished) + 1)]
         if not gws:
             continue
-        pi = sum(look.get((g, i), 0.0) for g in gws)
-        po = sum(look.get((g, o), 0.0) for g in gws)
-        name = lambda x: players.at[x, "web_name"] if x in players.index else f"#{x}"      # noqa: E731
+        started, benched, gone = [], [], []
+        for g in gws:
+            if picks_by_gw is None:
+                started.append(g)
+                continue
+            pk = (picks_by_gw.get(g) or {}).get("picks") or []
+            mine = next((p for p in pk if int(p["element"]) == i), None)
+            if mine is None:
+                gone.append(g)                                  # sold again, or the week's picks are missing
+            elif int(mine.get("position", 99)) <= 11:
+                started.append(g)
+            else:
+                benched.append(g)
+        pi = sum(look.get((g, i), 0.0) for g in started)
+        po = sum(look.get((g, o), 0.0) for g in started)
         rows.append({"gw": ev, "out": name(o), "in": name(i), "out_id": o, "in_id": i, "out_pts": po, "in_pts": pi,
-                     "diff": pi - po, "weeks": len(gws)})
-    total = sum(r["diff"] for r in rows)
-    return {"rows": rows, "total": total, "good": sum(1 for r in rows if r["diff"] > 0),
-            "bad": sum(1 for r in rows if r["diff"] < 0)}
+                     "diff": pi - po, "weeks": len(gws), "started": len(started), "benched": len(benched),
+                     "gone": len(gone), "idle": not started})
+    played = [r for r in rows if not r["idle"]]
+    return {"rows": rows, "total": sum(r["diff"] for r in played), "good": sum(1 for r in played if r["diff"] > 0),
+            "bad": sum(1 for r in played if r["diff"] < 0), "idle": sum(1 for r in rows if r["idle"])}
 
 
 def captain_audit(picks_by_gw: dict, live: pd.DataFrame, players) -> dict:
