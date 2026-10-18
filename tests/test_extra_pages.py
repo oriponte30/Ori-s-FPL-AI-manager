@@ -50,7 +50,7 @@ def test_make_captain_button_moves_the_armband():
 def test_season_page_reads_the_real_team_history():
     t = _app(actions.PAGE_SEASON)
     text = _text(t)
-    assert any(m.label == "Total points" for m in t.metric)
+    assert "Total points" in text and "class='tile" in text
     assert "Did your transfers pay off" in text and "Captaincy" in text
     assert "Your captains earned" in text
 
@@ -88,7 +88,7 @@ def test_planner_suggests_edits_and_saves_a_plan():
     user = auth.create_user("planner@example.com", "a-good-password1", fake_env.TEST_USER.team_id)
     t = _app(actions.PAGE_PLAN, user=user)
     assert "Multi-week transfer planner" in _text(t)
-    assert any(m.label == "Free transfers now" for m in t.metric)
+    assert "Free transfers now" in _text(t)
     t.button(key="plan_suggest").click().run()
     assert not t.exception, t.exception
     t.button(key="plan_save").click().run()
