@@ -156,5 +156,36 @@ def test_run_scores_every_gameweek_from_the_first_change():
     ed["transfers"].append({"gw": 2, "out": 9, "in": 18})
     res = whatif.run(pk, REAL_T, lv, pl, ed, 3)
     assert res["from_gw"] == 2 and [r["gw"] for r in res["rows"]] == [2, 3]
-    assert res["rows"][0]["delta"] == 0 and res["rows"][1]["delta"] == pytest.approx(10)
-    assert res["delta"] == pytest.approx(10)
+    assert res["rows"][0]["delta"] == -4 and res["rows"][1]["delta"] == pytest.approx(10)       # GW2: a second transfer = a 4-point hit
+    assert res["delta"] == pytest.approx(6)
+
+
+def test_extra_transfers_cost_four_points_each_beyond_the_free_ones():
+    ed = whatif.empty_edits()
+    ed["transfers"] += [{"gw": 3, "out": 9, "in": 18}, {"gw": 3, "out": 10, "in": 17}]
+    hb = whatif.hits_by_gw(scen_picks(), [], ed, 4)
+    assert hb[3]["ft"] == 2 and hb[3]["cost"] == 0                    # 1 free + 1 banked: two transfers are free
+    ed["transfers"].append({"gw": 3, "out": 13, "in": 19})
+    assert whatif.hits_by_gw(scen_picks(), [], ed, 4)[3]["cost"] == 4       # the third one costs a hit
+
+
+def test_a_free_transfer_you_burn_is_missing_the_next_week():
+    ed = whatif.empty_edits()
+    ed["transfers"].append({"gw": 2, "out": 9, "in": 18})
+    hb = whatif.hits_by_gw(scen_picks(), [{"event": 3, "element_out": 1, "element_in": 2}], ed, 3)
+    assert hb[2]["cost"] == 0 and hb[3]["ft"] == 2 and hb[3]["alt_ft"] == 1 and hb[3]["alt_hit"] == 0   # you burned the banked one
+    ed["transfers"].append({"gw": 3, "out": 10, "in": 17})
+    assert whatif.hits_by_gw(scen_picks(), [{"event": 3, "element_out": 1, "element_in": 2}], ed, 3)[3]["cost"] == 4
+
+
+def test_chip_weeks_have_no_hits_and_run_subtracts_the_penalty():
+    pk = scen_picks(); pk[3] = dict(pk[3], active_chip="wildcard")
+    ed = whatif.empty_edits()
+    ed["transfers"] += [{"gw": 3, "out": 9, "in": 18}, {"gw": 3, "out": 10, "in": 17}, {"gw": 3, "out": 13, "in": 19}]
+    assert whatif.hits_by_gw(pk, [], ed, 3)[3]["cost"] == 0
+    pl = pl_ext(); pl.loc[17, "position"] = "MID"
+    rows = [dict(gw=g, id=i, total_points=2, minutes=90) for g in (1, 2, 3) for i in range(1, 20)]
+    ed2 = whatif.empty_edits()
+    ed2["transfers"] += [{"gw": 2, "out": 9, "in": 18}, {"gw": 2, "out": 10, "in": 17}]          # 2 transfers, 1 free: -4
+    res = whatif.run(scen_picks(), [], pd.DataFrame(rows), pl, ed2, 3)
+    assert res["rows"][0]["hit"] == -4 and res["rows"][0]["delta"] == -4 and res["hits"] == -4
