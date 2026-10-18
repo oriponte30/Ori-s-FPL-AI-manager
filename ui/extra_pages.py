@@ -6,7 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from core import config as C
-from core import insights, league, multiplan, sharecard, telegram, user_store
+from core import insights, league, multiplan, sharecard, telegram, user_store, whatif
 from core.lineup import lineup_points
 
 from . import actions, data
@@ -181,11 +181,237 @@ def season_page(out, players):
     if tid is None:
         st.info("Link your real FPL team (account panel in the sidebar) to see your season review and mini-leagues.")
         return
-    t1, t2 = st.tabs(["📈 My season", "🏟️ Mini-leagues"])
-    with t1:
+    sections = ["📈 My season", "🏟️ Mini-leagues", "🕰️ What if…?"]
+    if st.session_state.get("season_tab") not in sections:
+        st.session_state["season_tab"] = sections[0]
+    with st.container(key="season_nav"):
+        try:
+            st.segmented_control("Section", sections, key="season_tab", label_visibility="collapsed")
+        except (AttributeError, TypeError):                  # older Streamlit
+            st.radio("Section", sections, horizontal=True, key="season_tab", label_visibility="collapsed")
+    sec = st.session_state.get("season_tab") or sections[0]
+    if sec == sections[0]:
         _my_season(out, players, tid)
-    with t2:
+    elif sec == sections[1]:
         _leagues(out, players, tid)
+    else:
+        _whatif(out, players, tid)
+
+
+# ---- What if…? (time machine) ----------------------------------------------------------------------------------
+def _wi() -> dict:
+    ss = st.session_state
+    if not ss.get("wi"):
+        ss.wi = {"edits": whatif.empty_edits(), "gw": None}
+    return ss.wi
+
+
+def _wi_go(gw: int):
+    st.session_state.wi["gw"] = int(gw)
+    st.session_state["wi_gw_w"] = int(gw)
+
+
+def _wi_slider():
+    st.session_state.wi["gw"] = int(st.session_state["wi_gw_w"])
+
+
+def _wi_clear_inputs():
+    for k in ("wi_out", "wi_in", "wi_cap", "wi_start", "wi_sit"):
+        st.session_state[k] = None
+
+
+def _wi_add_transfer():
+    ss = st.session_state
+    o, i = ss.get("wi_out"), ss.get("wi_in")
+    if o is not None and i is not None:
+        ss.wi["edits"]["transfers"].append({"gw": int(ss.wi["gw"]), "out": int(o), "in": int(i)})
+    _wi_clear_inputs()
+
+
+def _wi_set_captain():
+    ss = st.session_state
+    c = ss.get("wi_cap")
+    if c is not None:
+        ss.wi["edits"]["captain"][int(ss.wi["gw"])] = int(c)
+    _wi_clear_inputs()
+
+
+def _wi_add_swap():
+    ss = st.session_state
+    a_, b_ = ss.get("wi_start"), ss.get("wi_sit")
+    if a_ is not None and b_ is not None:
+        ss.wi["edits"]["lineup"].setdefault(int(ss.wi["gw"]), []).append((int(a_), int(b_)))
+    _wi_clear_inputs()
+
+
+def _wi_remove(kind: str, key):
+    ed = st.session_state.wi["edits"]
+    if kind == "t":
+        ed["transfers"].pop(key)
+    elif kind == "c":
+        ed["captain"].pop(key, None)
+    else:
+        gw, idx = key
+        ed["lineup"].get(gw, []).pop(idx)
+
+
+def _wi_reset():
+    st.session_state.wi["edits"] = whatif.empty_edits()
+    _wi_clear_inputs()
+
+
+def _whatif(out, players, tid):
+    """Walk through your season, change what you did, and see what it would have been worth. Transfers carry forward."""
+    last = max(out.finished) if out.finished else 0
+    if last < 1:
+        st.info("Available after the first gameweek has finished.")
+        return
+    with st.spinner("Reading your season…"):
+        sd = data.season_data(tid, int(last))
+    picks = (sd or {}).get("picks") or {}
+    if not picks:
+        st.warning("Couldn't read your past squads from the FPL servers. Try again in a moment.")
+        return
+    live = data.live_points(tuple(out.finished))
+    real_t = sd.get("transfers") or []
+    hist = {int(g["event"]): int(g.get("points", 0)) for g in (sd.get("history") or {}).get("current", [])}
+    gws = sorted(picks)
+    w = _wi()
+    ed = w["edits"]
+    if w["gw"] is None:
+        w["gw"] = gws[-1]
+    if w["gw"] not in gws:
+        w["gw"] = min(gws, key=lambda x: abs(x - w["gw"]))
+
+    section_head("🕰️", "What if…?", "go back to any gameweek and change your team")
+    st.caption("Pick a gameweek, then make a transfer, change the captain or start a bench player. Transfers stay in your squad for "
+               "every later gameweek (until you change them again); going back shows the squad you really had. Scored with the real "
+               "rules on what players actually scored.")
+
+    # ---- gameweek navigator -------------------------------------------------------------------------------
+    n1, n2, n3, n4 = st.columns([1, 6, 1, 2])
+    with n1:
+        wide_button("◀", key="wi_prev", on_click=_wi_go, args=(max(gws[0], w["gw"] - 1),), disabled=w["gw"] <= gws[0], help="Previous gameweek")
+    with n2:
+        if len(gws) > 1:
+            st.slider("Gameweek", gws[0], gws[-1], value=w["gw"], key="wi_gw_w", on_change=_wi_slider, label_visibility="collapsed")
+        else:
+            st.markdown(f"<div class='wi-gw-only'>GW{gws[0]}</div>", unsafe_allow_html=True)
+    with n3:
+        wide_button("▶", key="wi_next", on_click=_wi_go, args=(min(gws[-1], w["gw"] + 1),), disabled=w["gw"] >= gws[-1], help="Next gameweek")
+    with n4:
+        wide_button("↩️ Undo everything", key="wi_reset", on_click=_wi_reset, disabled=not whatif.has_edits(ed))
+    g = int(w["gw"])
+
+    sq = whatif.squad_at(picks, real_t, players, ed, g)
+    if not sq["ok"]:
+        st.warning(f"Couldn't read your squad for GW{g}.")
+        return
+    res = whatif.run(picks, real_t, live, players, ed, int(last))
+    row = next((r for r in res["rows"] if r["gw"] == g), None)
+    real_pts = hist.get(g)
+    with_pts = (real_pts + row["delta"]) if (row is not None and real_pts is not None) else real_pts
+    d_gw = row["delta"] if row is not None else 0.0
+    tiles = [(f"GW{g} · your real points", real_pts if real_pts is not None else "—", "what you actually scored", ""),
+             (f"GW{g} · with your changes", f"{with_pts:.0f}" if with_pts is not None else "—",
+              "same week, your calls" if sq["notes"] else "no changes apply this week", "blue")]
+    if res["from_gw"] is not None:
+        tiles.append((f"Total from GW{res['from_gw']} to GW{last}", f"{res['delta']:+.0f}", "better off" if res["delta"] > 0.05 else
+                      "worse off" if res["delta"] < -0.05 else "no difference", "good" if res["delta"] > 0.05 else "bad" if res["delta"] < -0.05 else ""))
+    else:
+        tiles.append(("Total difference", "—", "make a change to see it", ""))
+    tiles.append((f"This gameweek's difference", f"{d_gw:+.0f}", "", "good" if d_gw > 0.05 else "bad" if d_gw < -0.05 else ""))
+    stat_tiles(tiles)
+
+    # ---- the squad, on a pitch ----------------------------------------------------------------------------
+    from .components import draw_readonly_squad
+    gp = whatif.gw_points(live, g)
+    info = {s_["id"]: {"order": k + 1, "is_cap": s_["cap"], "is_vice": s_["vice"]} for k, s_ in enumerate(sq["slots"]) if s_["id"] in players.index}
+    if sq["notes"]:
+        st.markdown("<div class='tdo' style='font-size:15px'>🟢 Green outline = a player you brought in with a what-if change. "
+                    f"This is your real GW{g} squad with your changes applied.</div>", unsafe_allow_html=True)
+    else:
+        st.caption(f"This is the squad you really had in GW{g}.")
+    draw_readonly_squad(info, players, ctx="wi", show_opp=False,
+                        stat=lambda pid: f"GW{g}: {int(gp.get(pid, 0))} pts", css=lambda pid: "source" if pid in sq["new_ids"] else "")
+    st.caption("Cards show the points each player scored that gameweek. Tap a player to open his profile.")
+
+    # ---- make a change ------------------------------------------------------------------------------------
+    section_head("🛠️", f"Change something in GW{g}", "it carries forward to later gameweeks" )
+    ids = [s_["id"] for s_ in sq["slots"]]
+    base_lab = _cmp_label(players)
+    plabel = lambda i: f"{players.at[i, 'web_name']} ({players.at[i, 'team_short']}) · {int(gp.get(i, 0))} pts"     # noqa: E731
+    with st.container(key="wi_edit"):
+        c1, c2, c3 = st.columns(3)
+        with c1:
+            st.markdown("**🔁 Transfer**")
+            st.selectbox("Sell", ids, index=None, key="wi_out", format_func=plabel, placeholder="Sell…", label_visibility="collapsed")
+            o = st.session_state.get("wi_out")
+            cands = []
+            if o is not None and o in players.index:
+                pos = players.at[o, "position"]
+                cands = [i for i in players.index if players.at[i, "position"] == pos and i not in ids]
+                cands.sort(key=lambda i: -gp.get(i, 0))
+                cands = cands[:150]
+            st.selectbox("Buy", cands, index=None, key="wi_in", format_func=plabel, placeholder="…and buy (same position)",
+                         disabled=o is None, label_visibility="collapsed")
+            wide_button("➕ Make this transfer", key="wi_do_t", on_click=_wi_add_transfer,
+                        disabled=st.session_state.get("wi_out") is None or st.session_state.get("wi_in") is None)
+        with c2:
+            st.markdown("**👑 Captain**")
+            starters = ids[:11]
+            st.selectbox("Captain", starters, index=None, key="wi_cap", format_func=plabel, placeholder="Pick a captain…", label_visibility="collapsed")
+            wide_button("👑 Make captain", key="wi_do_c", on_click=_wi_set_captain, disabled=st.session_state.get("wi_cap") is None)
+        with c3:
+            st.markdown("**🪑 Start a bench player**")
+            st.selectbox("Start", ids[11:], index=None, key="wi_start", format_func=plabel, placeholder="Bench player to start…", label_visibility="collapsed")
+            st.selectbox("Instead of", starters, index=None, key="wi_sit", format_func=plabel, placeholder="…instead of", label_visibility="collapsed")
+            wide_button("🪑 Swap them", key="wi_do_l", on_click=_wi_add_swap,
+                        disabled=st.session_state.get("wi_start") is None or st.session_state.get("wi_sit") is None)
+    nm = lambda i: esc(players.at[i, "web_name"]) if i in players.index else f"#{i}"                  # noqa: E731
+
+    # ---- the list of changes ------------------------------------------------------------------------------
+    if whatif.has_edits(ed):
+        section_head("📝", "Your changes", "tap ✕ to undo one")
+        items = [(h["gw"], f"🔁 {nm(h['out'])} ➜ <b>{nm(h['in'])}</b>", "t", k) for k, h in enumerate(ed["transfers"])]
+        items += [(gw_, f"👑 <b>{nm(c_)}</b> captain", "c", gw_) for gw_, c_ in ed["captain"].items()]
+        items += [(gw_, f"🪑 start <b>{nm(a_)}</b> for {nm(b_)}", "l", (gw_, k)) for gw_, pairs in ed["lineup"].items() for k, (a_, b_) in enumerate(pairs)]
+        for gw_, txt, kind, key in sorted(items, key=lambda x: x[0]):
+            r1, r2 = st.columns([10, 1])
+            with r1:
+                st.markdown(f"<div class='aud-r'><span class='aud-gw'>GW{gw_}</span><span class='wi-n {'t' if kind == 't' else 'c' if kind == 'c' else 'l'}'>{txt}</span></div>",
+                            unsafe_allow_html=True)
+            with r2:
+                st.button("✕", key=f"wi_rm_{kind}_{gw_}_{key if not isinstance(key, tuple) else key[1]}", on_click=_wi_remove, args=(kind, key), help="Undo this change")
+
+    # ---- results ------------------------------------------------------------------------------------------
+    if res["rows"]:
+        section_head("📊", "What it would have been worth", f"GW{res['from_gw']} to GW{last}")
+        rows = ""
+        for r in reversed(res["rows"]):
+            bits = []
+            for kind, a_, b_ in r["notes"]:
+                bits.append(f"<span class='wi-n t'>🔁 {nm(a_)} ➜ {nm(b_)}</span>" if kind == "transfer"
+                            else f"<span class='wi-n l'>🪑 start {nm(a_)} for {nm(b_)}</span>" if kind == "lineup"
+                            else f"<span class='wi-n c'>👑 {nm(a_)} captain</span>")
+            dd = int(round(r["delta"]))
+            rp = hist.get(r["gw"], r["base"])
+            rows += (f"<div class='aud-r'><span class='aud-gw'>GW{r['gw']}</span>"
+                     f"<span class='wi-pts'>{rp:.0f} <i>➜</i> <b>{rp + r['delta']:.0f}</b></span>"
+                     f"<div class='wi-notes'>{''.join(bits) or '<span class=aud-note>same as your real team</span>'}</div>"
+                     f"<span class='aud-d {'pos' if dd > 0 else 'neg' if dd < 0 else ''}'>{dd:+d}</span></div>")
+        st.markdown(f"<div class='aud'>{rows}</div>", unsafe_allow_html=True)
+        if len(res["rows"]) > 1:
+            with st.container(key="chart_whatif"):
+                st.markdown("<div class='ch-t'>Points gained or lost per gameweek</div>", unsafe_allow_html=True)
+                df = pd.DataFrame({"GW": [r["gw"] for r in res["rows"]], "Change": [round(r["delta"], 1) for r in res["rows"]]})
+                spec = {"mark": {"type": "bar", "cornerRadiusEnd": 5},
+                        "encoding": {"x": {"field": "GW", "type": "ordinal", "axis": {"title": None, "labelAngle": 0}},
+                                     "y": {"field": "Change", "type": "quantitative", "axis": {"title": None}},
+                                     "color": {"condition": {"test": "datum.Change >= 0", "value": "#27ae60"}, "value": "#e74c3c"},
+                                     "tooltip": [{"field": "GW"}, {"field": "Change"}]}}
+                _chart(spec, df)
+        st.caption("Points only: prices, budget and transfer hits aren't checked, so a change that wasn't affordable at the time may still show here.")
 
 
 def _my_season(out, players, tid):
@@ -222,22 +448,33 @@ def _my_season(out, players, tid):
             _chart(_points_spec(s["average"]), pts)
 
     live = data.live_points(tuple(out.finished))
-    ta = insights.transfer_audit(sd["transfers"], live, players, int(last))
-    section_head("🔁", "Did your transfers pay off?", "players bought vs players sold over the next 5 gameweeks")
+    ta = insights.transfer_audit(sd["transfers"], live, players, int(last), picks_by_gw=sd["picks"])
+    section_head("🔁", "Did your transfers pay off?", "starter vs starter: only weeks the new player was in your XI count")
     if ta["rows"]:
         net = ta["total"] - s["hits"]
         kind = "tdo" if net >= 0 else "twait"
-        st.markdown(f"<div class='{kind}'>Over the five gameweeks after each move, the players you bought scored "
-                    f"<b>{ta['total']:+.0f}</b> points compared with the players you sold; after <b>−{s['hits']}</b> in hits "
-                    f"that is <b>{net:+.0f}</b> net. {ta['good']} moves paid off, {ta['bad']} didn't.</div>", unsafe_allow_html=True)
+        idle = f" {ta['idle']} signing{'s' if ta['idle'] != 1 else ''} never started, so had no effect." if ta["idle"] else ""
+        st.markdown(f"<div class='{kind}'>In the weeks your new signings actually started (up to five gameweeks after each move), they scored "
+                    f"<b>{ta['total']:+.0f}</b> points compared with the players they replaced; after <b>−{s['hits']}</b> in hits "
+                    f"that is <b>{net:+.0f}</b> net. {ta['good']} moves paid off, {ta['bad']} didn't.{idle}</div>", unsafe_allow_html=True)
         rows = ""
         for r in reversed(ta["rows"]):
             d = int(r["diff"])
+            if r["idle"]:
+                why = "never in your XI" if r["benched"] else "left your squad"
+                note = f"<span class='aud-note'>{why} · no effect</span>"
+                rows += (f"<div class='aud-r idle'><span class='aud-gw'>GW{r['gw']}</span>"
+                         f"<span class='aud-p out'>{esc(r['out'])}</span><span class='aud-ar'>➜</span>"
+                         f"<span class='aud-p in'>{esc(r['in'])}</span>{note}<span class='aud-d'>—</span></div>")
+                continue
+            extra = f"started {r['started']} of {r['weeks']}" + (f" · benched {r['benched']}" if r["benched"] else "")
             rows += (f"<div class='aud-r'><span class='aud-gw'>GW{r['gw']}</span>"
                      f"<span class='aud-p out'>{esc(r['out'])}<i>{int(r['out_pts'])} pts</i></span><span class='aud-ar'>➜</span>"
                      f"<span class='aud-p in'>{esc(r['in'])}<i>{int(r['in_pts'])} pts</i></span>"
+                     f"<span class='aud-note'>{extra}</span>"
                      f"<span class='aud-d {'pos' if d > 0 else 'neg' if d < 0 else ''}'>{d:+d}</span></div>")
         st.markdown(f"<div class='aud'>{rows}</div>", unsafe_allow_html=True)
+        st.caption("The player sold is scored over the same weeks the new player started — the slot he would have kept.")
     else:
         st.caption("No completed transfers to review yet.")
 
@@ -339,7 +576,9 @@ def _leagues(out, players, tid):
     if rep["cap_advice"]:
         st.markdown(f"<div class='tdo' style='font-size:16px'>👑 <b>Captain vs your rivals:</b> {_bold(rep['cap_advice'])}</div>", unsafe_allow_html=True)
     section_head("🏟️", "The table", "squads as of the last finished gameweek")
-    st.markdown(_league_html(rep["table"]), unsafe_allow_html=True)
+    st.session_state["league_cache"] = {"rows": {int(r["entry"]): r for r in rep["table"]}, "picks": d.get("picks") or {}}
+    st.caption("👆 Tap a manager's row to open their squad (view only).")
+    _league_rows(rep["table"], d.get("picks") or {}, int(rep["gw"]))
     if rep["truncated"]:
         st.caption(f"Showing the top {len(rep['table'])} of a larger league.")
     c1, c2 = st.columns(2)
@@ -364,23 +603,62 @@ def _bold(text: str) -> str:
     return re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", esc(text))
 
 
-def _league_html(table) -> str:
-    h = ["<div class='lg'><div class='lg-r hd'><span>#</span><span>Manager</span><span class='lg-n'>Points</span>"
-         "<span style='text-align:center'>Gap to you</span><span class='lg-n'>Last GW</span><span>Captain</span>"
-         "<span>Shared players</span><span>Chips left</span></div>"]
-    for r in table:
-        gap = r["gap"] if r["gap"] is not None else 0
-        gcls = "pos" if gap > 0 else "neg" if gap < 0 else ""
-        rk = int(r["rank"]) if r["rank"] is not None else 0
-        ov = r["overlap"]
-        ovh = (f"<div class='lg-ov'><span>{ov}</span><div class='bar'><div style='width:{min(100, ov / 15 * 100):.0f}%'></div></div></div>"
-               if ov is not None else "—")
-        chips = "".join(f"<span>{esc(c)}</span>" for c in r["chips"]) or "—"
-        h.append(f"<div class='lg-r {'me' if r['me'] else ''}'><div class='lg-rk {'g%d' % rk if rk in (1, 2, 3) else ''}'>{rk}</div>"
-                 f"<div class='lg-m'><b>{'⭐ ' if r['me'] else ''}{esc(r['manager'])}</b><i>{esc(r['team'])}</i></div>"
-                 f"<div class='lg-n'>{r['total']}</div><div class='lg-gap {gcls}'>{gap:+d}</div><div class='lg-n'>{r['last']}</div>"
-                 f"<div class='lg-cap'>{esc(r['captain'])}</div>{ovh}<div class='lg-ch'>{chips}</div></div>")
-    return "".join(h) + "</div>"
+def _league_row_html(r) -> str:
+    gap = r["gap"] if r["gap"] is not None else 0
+    gcls = "pos" if gap > 0 else "neg" if gap < 0 else ""
+    rk = int(r["rank"]) if r["rank"] is not None else 0
+    ov = r["overlap"]
+    ovh = (f"<div class='lg-ov'><span>{ov}</span><div class='bar'><div style='width:{min(100, ov / 15 * 100):.0f}%'></div></div></div>"
+           if ov is not None else "—")
+    chips = "".join(f"<span>{esc(c)}</span>" for c in r["chips"]) or "—"
+    return (f"<div class='lg-r {'me' if r['me'] else ''}'><div class='lg-rk {'g%d' % rk if rk in (1, 2, 3) else ''}'>{rk}</div>"
+            f"<div class='lg-m'><b>{'⭐ ' if r['me'] else ''}{esc(r['manager'])} </b><i>{esc(r['team'])}</i></div>"
+            f"<div class='lg-n'>{r['total']}</div><div class='lg-gap {gcls}'>{gap:+d}</div><div class='lg-n'>{r['last']}</div>"
+            f"<div class='lg-cap'>{esc(r['captain'])}</div>{ovh}<div class='lg-ch'>{chips}</div></div>")
+
+
+def _league_rows(table, picks: dict, gw: int):
+    """The league table. Every row is a button: tapping a manager opens their squad."""
+    st.markdown("<div class='lg'><div class='lg-r hd'><span>#</span><span>Manager</span><span class='lg-n'>Points</span>"
+                "<span style='text-align:center'>Gap to you</span><span class='lg-n'>Last GW</span><span>Captain</span>"
+                "<span>Shared players</span><span>Chips left</span></div></div>", unsafe_allow_html=True)
+    with st.container(key="lg_rows"):
+        for r in table:
+            e = int(r["entry"])
+            if e in picks:
+                with st.container(key=f"card_lg_{e}"):
+                    st.markdown(_league_row_html(r), unsafe_allow_html=True)
+                    st.button("open", key=f"cbtn_lg_{e}", on_click=actions.open_rival_by_entry, args=(e, gw),
+                              help=f"Open {r['manager']}'s squad")
+            else:
+                st.markdown(_league_row_html(r), unsafe_allow_html=True)
+
+
+def observer_page(out, players):
+    """Someone else's squad on a pitch, exactly like yours but view-only. The only way out is the Return button."""
+    from .components import draw_readonly_squad
+    ob = st.session_state.observe
+    top1, top2 = st.columns([1, 3])
+    with top1:
+        wide_button("⬅️ Return to the league", key="rv_back_top", on_click=actions.close_rival, type="primary")
+    with top2:
+        st.markdown("<div class='obs-note'>👀 <b>View only.</b> You can look at this squad and open any player's profile, "
+                    "but you can't change anything here.</div>", unsafe_allow_html=True)
+    my = st.session_state.get("league_cache") or {}
+    mine = {int(p["element"]) for p in ((my.get("picks") or {}).get(int(_team_id() or 0)) or {}).get("picks", [])}
+    shared = len([i for i in ob["info"] if i in mine])
+    chip = f" · playing <b>{esc(ob['chip'])}</b>" if ob.get("chip") else ""
+    st.markdown(f"<div class='obs-h'><div><span class='obs-n'>{esc(ob['manager'])}{' (you)' if ob['me'] else ''}</span>"
+                f"<span class='obs-t'>{esc(ob['team'])}</span></div>"
+                f"<div class='obs-s'>#{ob['rank']} in the league · <b>{ob['total']}</b> pts · GW{ob['gw']}: <b>{ob['last']}</b> pts{chip}"
+                f"{'' if ob['me'] else f' · shares <b>{shared}</b> of your players'}</div></div>", unsafe_allow_html=True)
+    ids = [i for i in ob["info"] if i in players.index]
+    info = {i: ob["info"][i] for i in ids}
+    if len(info) < 15:
+        st.warning("Some of these players aren't in the current data, so a few cards are missing.")
+    draw_readonly_squad(info, players, ctx="rv")
+    st.caption(f"Squad as it was in GW{ob['gw']} (the last finished gameweek). Prices and xP are today's. Tap a player to open his profile.")
+    wide_button("⬅️ Return to the league", key="rv_back_bot", on_click=actions.close_rival)
 
 
 def _own_html(rows, kind) -> str:
