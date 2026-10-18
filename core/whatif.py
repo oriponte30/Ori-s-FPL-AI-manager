@@ -196,12 +196,44 @@ def squad_at(picks_by_gw: dict, real_transfers, players, edits: dict, gw: int) -
     return {"slots": s, "real_ids": real_ids, "new_ids": new_ids, "notes": notes + n2, "chip": (data or {}).get("active_chip"), "ok": True}
 
 
+HIT, FT_CAP = 4, 5
+
+
+def _hit_sim(n_by_gw: dict, chips: dict, last: int) -> dict:
+    """Free transfers and hits per gameweek: one free transfer a week, up to 5 banked, 4 points for each extra transfer.
+    Wildcard and Free Hit weeks cost nothing and leave the bank alone. -> {gw: {'ft', 'n', 'hit'}}"""
+    ft, out = 1, {}
+    for g in range(2, last + 1):
+        n = n_by_gw.get(g, 0)
+        if chips.get(g) in ("wildcard", "freehit"):
+            out[g] = {"ft": ft, "n": n, "hit": 0}
+            ft = min(FT_CAP, ft + 1)
+        else:
+            out[g] = {"ft": ft, "n": n, "hit": HIT * max(0, n - ft)}
+            ft = min(FT_CAP, max(ft - n, 0) + 1)
+    return out
+
+
+def hits_by_gw(picks_by_gw: dict, real_transfers, edits: dict, last: int) -> dict:
+    """The transfer penalty of your real season against the season with your what-if transfers added (they use up free
+    transfers first, and every extra one costs 4). Both sides use the same model, so only the difference is trusted.
+    -> {gw: {'ft': free transfers that week, 'n_real', 'n_alt', 'real_hit', 'alt_hit', 'cost'}}"""
+    n_real = Counter(int(t["event"]) for t in real_transfers or [])
+    extra = Counter(h["gw"] for h in edits.get("transfers", []))
+    chips = {g: (d or {}).get("active_chip") for g, d in picks_by_gw.items()}
+    a = _hit_sim(dict(n_real), chips, last)
+    b = _hit_sim({g: n_real.get(g, 0) + extra.get(g, 0) for g in range(2, last + 1)}, chips, last)
+    return {g: {"ft": a[g]["ft"], "n_real": a[g]["n"], "n_alt": b[g]["n"], "real_hit": a[g]["hit"], "alt_hit": b[g]["hit"],
+                "alt_ft": b[g]["ft"], "cost": b[g]["hit"] - a[g]["hit"]} for g in a}
+
+
 def run(picks_by_gw: dict, real_transfers, live: pd.DataFrame, players, edits: dict, last: int) -> dict:
-    """Score every gameweek from the first change to `last` with and without your changes.
-    -> {'rows': [{'gw','base','alt','delta','notes'}], 'delta', 'from_gw'}"""
+    """Score every gameweek from the first change to `last` with and without your changes, transfer penalties included.
+    -> {'rows': [{'gw','base','alt','delta','notes','hit'}], 'delta', 'from_gw', 'hits'}  (hit = extra penalty points, <= 0)"""
     g0 = first_edit_gw(edits)
     if g0 is None:
-        return {"rows": [], "delta": 0.0, "from_gw": None}
+        return {"rows": [], "delta": 0.0, "from_gw": None, "hits": 0}
+    hb = hits_by_gw(picks_by_gw, real_transfers, edits, last)
     pts, mins = _look(live)
     pos_of = {int(i): players.at[i, "position"] for i in players.index}
     rows = []
@@ -211,9 +243,10 @@ def run(picks_by_gw: dict, real_transfers, live: pd.DataFrame, players, edits: d
             continue
         base_slots = slots_from_picks(picks_by_gw.get(gw))
         base = score(base_slots, gw, pts, mins, pos_of, sq["chip"])
-        alt = score(sq["slots"], gw, pts, mins, pos_of, sq["chip"])
-        rows.append({"gw": gw, "base": base, "alt": alt, "delta": alt - base, "notes": sq["notes"]})
-    return {"rows": rows, "delta": sum(r["delta"] for r in rows), "from_gw": g0}
+        hit = -hb.get(gw, {}).get("cost", 0)
+        alt = score(sq["slots"], gw, pts, mins, pos_of, sq["chip"]) + hit
+        rows.append({"gw": gw, "base": base, "alt": alt, "delta": alt - base, "notes": sq["notes"], "hit": hit})
+    return {"rows": rows, "delta": sum(r["delta"] for r in rows), "from_gw": g0, "hits": sum(r["hit"] for r in rows)}
 
 
 def gw_points(live: pd.DataFrame, gw: int) -> dict:
