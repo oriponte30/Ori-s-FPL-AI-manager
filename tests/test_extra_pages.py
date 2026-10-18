@@ -80,8 +80,31 @@ def test_leagues_tab_shows_rivals(monkeypatch):
     data.my_leagues.clear()
     data.league_data.clear()
     t = _app(actions.PAGE_SEASON)
+    t.session_state["season_tab"] = "🏟️ Mini-leagues"
+    t.run()
     text = _text(t)
     assert "Friends" in text and "Rival 0" in text and "Captain vs your rivals" in text
+    assert any("Tap a manager" in c.value for c in t.caption)
+    before = [b for b in t.button if (b.key or "").startswith("cbtn_lg_")]
+    assert len(before) >= 4
+    before[0].click().run()                                                       # tap a manager -> their squad opens
+    assert not t.exception, t.exception
+    text = _text(t)
+    assert "View only" in text and "Rival 0" in text and "shares <b>" in text
+    assert not [r for r in t.get("segmented_control")]                            # no tabs while observing
+    assert sum(1 for b in t.button if "cbtn_rv_" in (b.key or "")) == 15           # every player opens his profile
+    assert not [b for b in t.button if (b.key or "").startswith(("capmk_", "plan_"))]
+    pid = next(b for b in t.button if "cbtn_rv_" in (b.key or ""))
+    pid.click().run()                                                             # profile: read-only, with a way back
+    assert not t.exception, t.exception
+    labels = [b.label for b in t.button]
+    assert any("Back to Rival 0" in l for l in labels)
+    assert not any(("Transfer out" in l or "Make captain" in l or "Swap" in l) for l in labels)
+    next(b for b in t.button if "Back to Rival 0" in b.label).click().run()
+    assert sum(1 for b in t.button if "cbtn_rv_" in (b.key or "")) == 15
+    next(b for b in t.button if b.key == "rv_back_top").click().run()             # return lands on the league again
+    assert not t.exception, t.exception
+    assert any("Tap a manager" in c.value for c in t.caption) and t.session_state["observe"] is None
 
 
 def test_planner_suggests_edits_and_saves_a_plan():
@@ -149,3 +172,88 @@ def test_telegram_panel_is_quiet_when_not_configured():
     t = _app()
     assert "Not switched on yet" in _text(t) or True                    # caption lives inside an expander
     assert not t.exception
+
+
+def _wi_app(monkeypatch):
+    """The what-if tab with a squad that is the same every gameweek (the synthetic account only has GW7's)."""
+    from ui import data
+    pk7 = UT["picks"][7]
+    monkeypatch.setattr(api, "fetch_entry_picks", lambda e, gw: pk7)
+    data.season_data.clear()
+    t = _app(actions.PAGE_SEASON)
+    t.session_state["season_tab"] = "🕰️ What if…?"
+    t.run()
+    assert not t.exception, t.exception
+    return t
+
+
+def _wi_ids(t):
+    return {int(b.key.rsplit("_", 1)[1]) for b in t.button if (b.key or "").startswith("cbtn_wi_")}
+
+
+def test_whatif_shows_a_pitch_and_navigates_between_gameweeks(monkeypatch):
+    t = _wi_app(monkeypatch)
+    assert len(_wi_ids(t)) == 15                                                   # every player opens his profile
+    assert "Your changes" not in _text(t)
+    g = t.session_state["wi"]["gw"]
+    next(b for b in t.button if b.key == "wi_prev").click().run()
+    assert t.session_state["wi"]["gw"] == g - 1 and not t.exception, t.exception
+    next(b for b in t.button if b.key == "wi_next").click().run()
+    assert t.session_state["wi"]["gw"] == g
+
+
+def test_whatif_transfers_carry_forward_but_never_backwards(monkeypatch):
+    t = _wi_app(monkeypatch)
+    last = t.session_state["wi"]["gw"]
+    squad = _wi_ids(t)
+    for _ in range(3):                                                             # go back three gameweeks
+        next(b for b in t.button if b.key == "wi_prev").click().run()
+    gw3 = t.session_state["wi"]["gw"]
+    assert gw3 == last - 3
+    out_id = sorted(squad)[0]
+    t.selectbox(key="wi_out").set_value(out_id).run()
+    assert t.selectbox(key="wi_in").options                                        # same-position candidates appear
+    t.selectbox(key="wi_in").select_index(0).run()
+    new_id = t.selectbox(key="wi_in").value
+    next(b for b in t.button if b.key == "wi_do_t").click().run()
+    assert not t.exception, t.exception
+    assert new_id in _wi_ids(t) and out_id not in _wi_ids(t)
+    assert "Your changes" in _text(t) and "What it would have been worth" in _text(t)
+    for _ in range(2):                                                             # forward: the signing is still there
+        next(b for b in t.button if b.key == "wi_next").click().run()
+    assert new_id in _wi_ids(t)
+    # a second change in a later gameweek stacks on top
+    out2 = next(i for i in sorted(_wi_ids(t)) if i != new_id and i not in (out_id,))
+    t.selectbox(key="wi_out").set_value(out2).run()
+    t.selectbox(key="wi_in").select_index(0).run()
+    new2 = t.selectbox(key="wi_in").value
+    next(b for b in t.button if b.key == "wi_do_t").click().run()
+    assert {new_id, new2} <= _wi_ids(t)
+    # ...and going back before it removes it again but keeps the first one; the real squad returns before both
+    next(b for b in t.button if b.key == "wi_prev").click().run()
+    assert new_id in _wi_ids(t) and new2 not in _wi_ids(t)
+    for _ in range(2):
+        next(b for b in t.button if b.key == "wi_prev").click().run()
+    assert _wi_ids(t) == squad and not t.exception, t.exception
+
+
+def test_whatif_profile_is_read_only_and_returns_to_the_time_machine(monkeypatch):
+    t = _wi_app(monkeypatch)
+    next(b for b in t.button if (b.key or "").startswith("cbtn_wi_")).click().run()
+    assert not t.exception, t.exception
+    labels = [b.label for b in t.button]
+    assert any("Back to the time machine" in l for l in labels)
+    assert not any(("Transfer out" in l or "Make captain" in l or "Swap" in l or "Add to" in l) for l in labels)
+    next(b for b in t.button if "Back to the time machine" in b.label).click().run()
+    assert len(_wi_ids(t)) == 15 and t.session_state["season_tab"] == "🕰️ What if…?"
+
+
+def test_whatif_captain_change_and_undo(monkeypatch):
+    t = _wi_app(monkeypatch)
+    start = next(i for i in sorted(_wi_ids(t)))
+    t.selectbox(key="wi_cap").select_index(1).run()
+    next(b for b in t.button if b.key == "wi_do_c").click().run()
+    assert not t.exception, t.exception
+    assert t.session_state["wi"]["edits"]["captain"]
+    next(b for b in t.button if b.key == "wi_reset").click().run()
+    assert not t.session_state["wi"]["edits"]["captain"] and "Your changes" not in _text(t)
