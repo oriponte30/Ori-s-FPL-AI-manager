@@ -91,6 +91,32 @@ def test_transfer_audit_compares_in_against_out(out, live):
                                    out.next_gw - 1)["rows"] == []        # nothing played yet
 
 
+def _pk(started=(), benched=()):
+    return {"picks": [{"element": e, "position": 3} for e in started] + [{"element": e, "position": 13} for e in benched]}
+
+
+def test_transfer_audit_only_counts_weeks_the_new_player_started(out, live):
+    a, b = _ids()[0], _ids()[1]
+    t = [{"event": 2, "element_in": a, "element_out": b}]
+    look = live.set_index(["gw", "id"])["total_points"]
+    picks = {2: _pk(started=[a]), 3: _pk(benched=[a]), 4: _pk(started=[a])}          # benched in GW3: that week is ignored
+    r = insights.transfer_audit(t, live, out.df, out.next_gw - 1, window=3, picks_by_gw=picks)
+    row = r["rows"][0]
+    assert row["started"] == 2 and row["benched"] == 1 and not row["idle"]
+    assert row["in_pts"] == sum(float(look.get((g, a), 0)) for g in (2, 4))
+    assert row["out_pts"] == sum(float(look.get((g, b), 0)) for g in (2, 4))
+
+
+def test_transfer_audit_bench_only_signing_has_no_effect(out, live):
+    a, b = _ids()[0], _ids()[1]
+    t = [{"event": 2, "element_in": a, "element_out": b}]
+    picks = {g: _pk(benched=[a]) for g in (2, 3, 4)}
+    r = insights.transfer_audit(t, live, out.df, out.next_gw - 1, window=3, picks_by_gw=picks)
+    row = r["rows"][0]
+    assert row["idle"] and row["started"] == 0 and row["diff"] == 0 and row["in_pts"] == 0
+    assert r["total"] == 0 and r["good"] == 0 and r["bad"] == 0 and r["idle"] == 1
+
+
 def test_captain_audit_counts_regret(out, live):
     gw = out.next_gw - 1
     r = insights.captain_audit({gw: UT["picks"][gw]}, live, out.df)
