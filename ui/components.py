@@ -63,6 +63,43 @@ def show_table(df, **kw):
     st.markdown(pretty_table(df, **kw), unsafe_allow_html=True)
 
 
+# ---- shared "v2" building blocks: stat tiles, section headings, transfer rows ----------------------------------
+def stat_tiles(items) -> None:
+    """A row of stat tiles. items: (label, value, sub=None, tone='') with tone in '', 'good', 'bad', 'gold'."""
+    h = []
+    for it in items:
+        label, value = it[0], it[1]
+        sub = it[2] if len(it) > 2 else None
+        tone = it[3] if len(it) > 3 else ""
+        h.append(f"<div class='tile {tone}'><div class='tl'>{esc(label)}</div><div class='tv'>{esc(value)}</div>"
+                 + (f"<div class='ts'>{esc(sub)}</div>" if sub else "") + "</div>")
+    st.markdown("<div class='tiles'>" + "".join(h) + "</div>", unsafe_allow_html=True)
+
+
+def section_head(icon: str, title: str, sub: str = "") -> None:
+    st.markdown(f"<div class='sec-h'><span class='sec-ic'>{icon}</span><span class='sec-t'>{esc(title)}</span>"
+                + (f"<span class='sec-s'>{esc(sub)}</span>" if sub else "") + "</div>", unsafe_allow_html=True)
+
+
+def _shirt(players, i) -> str:
+    try:
+        return shirt_img(players.loc[i])
+    except Exception:                                                # noqa: BLE001
+        return ""
+
+
+def move_row_html(players, o, n) -> str:
+    """One transfer as two cards: the player going out, an arrow, the player coming in (with shirts, club and price)."""
+    po, pn = players.loc[o], players.loc[n]
+    return ("<div class='mv-tr'>"
+            f"<div class='mv-out'>{_shirt(players, o)}<div class='mv-pn'><b>{esc(po['web_name'])}</b>"
+            f"<i>{esc(po['team_short'])} · {esc(po['position'])} · £{po['now_cost']:.1f}m</i></div><span class='mv-tag'>OUT</span></div>"
+            "<div class='mv-arrow'>➜</div>"
+            f"<div class='mv-in'>{_shirt(players, n)}<div class='mv-pn'><b>{esc(pn['web_name'])}</b>"
+            f"<i>{esc(pn['team_short'])} · {esc(pn['position'])} · £{pn['now_cost']:.1f}m</i></div><span class='mv-tag'>IN</span></div>"
+            "</div>")
+
+
 # ---- images ------------------------------------------------------------------------------------------------
 def shirt_img(p) -> str:
     gk = "_1" if p["position"] == "GKP" else ""
