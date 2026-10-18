@@ -10,7 +10,7 @@ from core import insights, league, multiplan, sharecard, telegram, user_store
 from core.lineup import lineup_points
 
 from . import actions, data
-from .components import esc, face_html, show_table, wide_button
+from .components import esc, face_html, move_row_html, section_head, show_table, stat_tiles, wide_button
 
 TAG_LABEL = {"top": ("🥇 Top pick", "gold"), "safe": ("🛡️ Safest", "green"), "differential": ("🎯 Differential", "blue")}
 
@@ -151,13 +151,24 @@ def report_card_panel(weeks, results):
             st.caption("Appears after the first finished gameweek.")
             return
         st.markdown(insights.report_card_text(rc))
-        c1, c2, c3 = st.columns(3)
-        c1.metric("Average miss", f"{rc['mae']:.1f} pts")
-        c2.metric("Within 10 pts", f"{rc['within10'] * 100:.0f}% of weeks")
-        c3.metric("Bias", f"{rc['bias']:+.1f} pts", help="Actual minus predicted. Negative = the model was too optimistic.")
-        df = pd.DataFrame({"Predicted": [r["predicted"] for r in rc["rows"]], "Actual": [r["actual"] for r in rc["rows"]]},
-                          index=[f"GW{r['gw']}" for r in rc["rows"]])
-        st.bar_chart(df)
+        stat_tiles([("Average miss", f"{rc['mae']:.1f} pts", "typical gap between prediction and result", ""),
+                    ("Within 10 pts", f"{rc['within10'] * 100:.0f}%", "of weeks", "good"),
+                    ("Bias", f"{rc['bias']:+.1f} pts", "actual minus predicted; negative = too optimistic",
+                     "bad" if rc["bias"] < -2 else "good" if abs(rc["bias"]) <= 2 else "gold")])
+        df = pd.DataFrame([{"GW": f"GW{r['gw']}", "Series": k, "Points": r[v]} for r in rc["rows"]
+                           for k, v in (("Predicted", "predicted"), ("Actual", "actual"))])
+        spec = {"mark": {"type": "bar", "cornerRadiusTopLeft": 4, "cornerRadiusTopRight": 4},
+                "encoding": {"x": {"field": "GW", "type": "nominal", "axis": {"title": None, "labelAngle": 0}},
+                             "xOffset": {"field": "Series"},
+                             "y": {"field": "Points", "type": "quantitative", "axis": {"title": None, "tickCount": 4}},
+                             "color": {"field": "Series", "type": "nominal", "legend": {"orient": "top", "title": None},
+                                       "scale": {"domain": ["Predicted", "Actual"], "range": ["#a1c4fd", "#e74c3c"]}},
+                             "tooltip": [{"field": "GW"}, {"field": "Series"}, {"field": "Points"}]}}
+        try:
+            st.vega_lite_chart(df, {"background": "transparent", "height": 220, "config": {"axis": _AXIS, "view": {"stroke": None}}, **spec},
+                               width="stretch")
+        except Exception:                                    # noqa: BLE001
+            st.bar_chart(df.pivot(index="GW", columns="Series", values="Points"))
         st.caption("Points before transfer hits. Football is noisy: a few weeks of misses is normal, a steady bias is not.")
 
 
@@ -165,7 +176,7 @@ def report_card_panel(weeks, results):
 # Season page: my season + mini-leagues
 # =============================================================================================================
 def season_page(out, players):
-    st.markdown("### 📈 Season")
+    section_head("📈", "Season")
     tid = _team_id()
     if tid is None:
         st.info("Link your real FPL team (account panel in the sidebar) to see your season review and mini-leagues.")
@@ -191,49 +202,100 @@ def _my_season(out, players, tid):
     if not s["n"]:
         st.info("Nothing to review yet.")
         return
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Total points", s["total"])
-    c2.metric("Average per GW", f"{s['average']:.1f}")
-    c3.metric("Points lost to hits", f"−{s['hits']}", help=f"{s['transfers']} transfers made so far")
-    c4.metric("Points left on the bench", s["bench"])
-    st.caption(f"Best week: GW{s['best'][0]} ({s['best'][1]} pts) · worst week: GW{s['worst'][0]} ({s['worst'][1]} pts)")
-    if len(s["ranks"]) >= 2:
-        rk = pd.DataFrame({"GW": [g for g, _ in s["ranks"]], "Overall rank": [r for _, r in s["ranks"]]})
-        try:
-            st.vega_lite_chart(rk, {"mark": {"type": "line", "point": True, "color": "#e74c3c"},
-                                    "encoding": {"x": {"field": "GW", "type": "ordinal"},
-                                                 "y": {"field": "Overall rank", "type": "quantitative",
-                                                       "scale": {"reverse": True, "zero": False}}}}, width="stretch")
-        except Exception:                                    # noqa: BLE001
-            st.line_chart(rk.set_index("GW"))
-        st.caption("Overall rank by gameweek (higher on the chart is better).")
+    net_hits = s["hits"]
+    stat_tiles([("Total points", s["total"], f"{s['n']} gameweeks played", "good"),
+                ("Average per GW", f"{s['average']:.1f}", f"best {s['best'][1]} (GW{s['best'][0]}) · worst {s['worst'][1]} (GW{s['worst'][0]})", ""),
+                ("Lost to hits", f"−{net_hits}" if net_hits else "0", f"{s['transfers']} transfers made so far", "bad" if net_hits else ""),
+                ("Left on the bench", s["bench"], "points your bench scored without you", "gold")])
+    cur = sd["history"].get("current", []) or []
+    ch1, ch2 = st.columns(2) if len(s["ranks"]) >= 2 else (None, st.container())
+    if ch1 is not None:
+        with ch1:
+            with st.container(key="chart_rank"):
+                st.markdown("<div class='ch-t'>Overall rank</div><div class='ch-s'>Higher on the chart is better</div>", unsafe_allow_html=True)
+                _chart(_rank_spec(s["ranks"]), pd.DataFrame({"GW": [g for g, _ in s["ranks"]], "Rank": [r for _, r in s["ranks"]]}))
+    with ch2:
+        with st.container(key="chart_points"):
+            st.markdown("<div class='ch-t'>Points per gameweek</div><div class='ch-s'>Green beat your average, red fell short (before hits)</div>",
+                        unsafe_allow_html=True)
+            pts = pd.DataFrame({"GW": [int(g["event"]) for g in cur], "Points": [int(g.get("points", 0)) for g in cur]})
+            _chart(_points_spec(s["average"]), pts)
 
     live = data.live_points(tuple(out.finished))
     ta = insights.transfer_audit(sd["transfers"], live, players, int(last))
-    st.markdown("#### 🔁 Did your transfers pay off?")
+    section_head("🔁", "Did your transfers pay off?", "players bought vs players sold over the next 5 gameweeks")
     if ta["rows"]:
         net = ta["total"] - s["hits"]
         kind = "tdo" if net >= 0 else "twait"
         st.markdown(f"<div class='{kind}'>Over the five gameweeks after each move, the players you bought scored "
                     f"<b>{ta['total']:+.0f}</b> points compared with the players you sold; after <b>−{s['hits']}</b> in hits "
                     f"that is <b>{net:+.0f}</b> net. {ta['good']} moves paid off, {ta['bad']} didn't.</div>", unsafe_allow_html=True)
-        df = pd.DataFrame([{"GW": r["gw"], "Sold": r["out"], "Bought": r["in"], "Sold pts": int(r["out_pts"]),
-                            "Bought pts": int(r["in_pts"]), "Difference": int(r["diff"])} for r in reversed(ta["rows"])])
-        show_table(df, signed=("Difference",))
+        rows = ""
+        for r in reversed(ta["rows"]):
+            d = int(r["diff"])
+            rows += (f"<div class='aud-r'><span class='aud-gw'>GW{r['gw']}</span>"
+                     f"<span class='aud-p out'>{esc(r['out'])}<i>{int(r['out_pts'])} pts</i></span><span class='aud-ar'>➜</span>"
+                     f"<span class='aud-p in'>{esc(r['in'])}<i>{int(r['in_pts'])} pts</i></span>"
+                     f"<span class='aud-d {'pos' if d > 0 else 'neg' if d < 0 else ''}'>{d:+d}</span></div>")
+        st.markdown(f"<div class='aud'>{rows}</div>", unsafe_allow_html=True)
     else:
         st.caption("No completed transfers to review yet.")
 
     ca = insights.captain_audit(sd["picks"], live, players)
-    st.markdown("#### 👑 Captaincy")
+    section_head("👑", "Captaincy", "your captain vs the best starter that week")
     if ca["n"]:
         st.markdown(f"<div class='{'tdo' if ca['hit_rate'] >= 0.4 else 'twait'}'>Your captains earned <b>{ca['total_from_captain']:.0f}</b> "
                     f"points. You picked the best starter in {ca['hit_rate'] * 100:.0f}% of weeks; perfect hindsight would "
                     f"have added <b>{ca['regret']:.0f}</b> more.</div>", unsafe_allow_html=True)
-        df = pd.DataFrame([{"GW": r["gw"], "Captain": r["captain"], "Pts": int(r["cap_pts"]), "Best starter": r["best"],
-                            "Best pts": int(r["best_pts"]), "Missed": -int(r["regret"])} for r in reversed(ca["rows"])])
-        show_table(df, signed=("Missed",))
+        rows = ""
+        for r in reversed(ca["rows"]):
+            miss = int(r["regret"])
+            rows += (f"<div class='aud-r'><span class='aud-gw'>GW{r['gw']}</span>"
+                     f"<span class='aud-p cap'>👑 {esc(r['captain'])}<i>{int(r['cap_pts'])} pts</i></span>"
+                     f"<span class='aud-p best'>best: {esc(r['best'])}<i>{int(r['best_pts'])} pts</i></span>"
+                     f"<span class='aud-d {'neg' if miss else 'pos'}'>{'−%d' % miss if miss else '✓'}</span></div>")
+        st.markdown(f"<div class='aud'>{rows}</div>", unsafe_allow_html=True)
     else:
         st.caption("No captain history to review yet.")
+
+
+# ---- charts: one consistent look (transparent, soft grid, brand red/green)
+_AXIS = {"labelColor": "#5d6d7e", "titleColor": "#5d6d7e", "gridColor": "#e6ebf1", "gridDash": [3, 3], "domain": False,
+         "tickColor": "transparent", "labelFontSize": 12, "titleFontSize": 12}
+
+
+def _chart(spec: dict, df):
+    spec = {"background": "transparent", "height": 230, "config": {"axis": _AXIS, "view": {"stroke": None}}, **spec}
+    try:
+        st.vega_lite_chart(df, spec, width="stretch")
+    except Exception:                                        # noqa: BLE001
+        st.line_chart(df.set_index("GW"))
+
+
+def _rank_spec(ranks) -> dict:
+    vals = [r for _, r in ranks]
+    lo, hi = min(vals) * 0.85, max(vals) * 1.12
+    x = {"field": "GW", "type": "ordinal", "axis": {"title": None, "labelAngle": 0}}
+    y = {"field": "Rank", "type": "quantitative", "scale": {"reverse": True, "domain": [lo, hi], "nice": False},
+         "axis": {"title": None, "format": "~s", "tickCount": 4}}
+    tip = [{"field": "GW"}, {"field": "Rank", "format": ",d", "title": "Overall rank"}]
+    return {"layer": [
+        {"mark": {"type": "area", "interpolate": "monotone", "line": {"color": "#e74c3c", "strokeWidth": 3},
+                  "color": {"gradient": "linear", "x1": 1, "x2": 1, "y1": 0, "y2": 1,
+                            "stops": [{"offset": 0, "color": "rgba(231,76,60,0.30)"}, {"offset": 1, "color": "rgba(231,76,60,0.02)"}]}},
+         "encoding": {"x": x, "y": {**y}, "y2": {"datum": hi}}},
+        {"mark": {"type": "point", "filled": True, "size": 80, "color": "#e74c3c", "stroke": "#fff", "strokeWidth": 2},
+         "encoding": {"x": x, "y": y, "tooltip": tip}}]}
+
+
+def _points_spec(avg: float) -> dict:
+    x = {"field": "GW", "type": "ordinal", "axis": {"title": None, "labelAngle": 0}}
+    cond = {"condition": {"test": f"datum.Points >= {avg:.2f}", "value": "#27ae60"}, "value": "#ec7063"}
+    return {"layer": [
+        {"mark": {"type": "bar", "cornerRadiusTopLeft": 5, "cornerRadiusTopRight": 5},
+         "encoding": {"x": x, "y": {"field": "Points", "type": "quantitative", "axis": {"title": None, "tickCount": 4}},
+                      "color": cond, "tooltip": [{"field": "GW"}, {"field": "Points"}]}},
+        {"mark": {"type": "rule", "strokeDash": [5, 4], "color": "#1b2733", "strokeWidth": 1.5}, "encoding": {"y": {"datum": round(avg, 1)}}}]}
 
 
 def _leagues(out, players, tid):
@@ -265,7 +327,7 @@ def _leagues(out, players, tid):
         st.warning("Couldn't read that league. Check the ID, and that the league isn't private to its members.")
         return
     rep = league.league_report(d, int(tid), out, players)
-    st.markdown(f"#### {esc(rep['name'])}")
+    section_head("🏆", rep["name"])
     if rep["my_rank"] is None:
         st.caption("Your team isn't among the rows read, so comparisons with you are limited.")
     elif rep["mode"] == "chasing":
@@ -275,32 +337,55 @@ def _leagues(out, players, tid):
         st.markdown("<div class='tdo'>You're <b>top of the league</b>. Covering the template protects your lead.</div>",
                     unsafe_allow_html=True)
     if rep["cap_advice"]:
-        st.markdown(f"**👑 Captain vs your rivals:** {rep['cap_advice']}")
-    nm = {"WC": "WC", "FH": "FH", "TC": "TC", "BB": "BB"}
-    tbl = pd.DataFrame([{"#": r["rank"], "Manager": ("⭐ " if r["me"] else "") + r["manager"], "Team": r["team"],
-                         "Points": r["total"], "Gap to you": r["gap"] if r["gap"] is not None else 0, "Last GW": r["last"],
-                         "Captain": r["captain"], "Shared players": r["overlap"] if r["overlap"] is not None else "—",
-                         "Chips left": " ".join(nm[c] for c in r["chips"]) or "—"} for r in rep["table"]])
-    show_table(tbl, signed=("Gap to you",), row_class=lambda r: "me" if str(r["Manager"]).startswith("⭐") else "")
+        st.markdown(f"<div class='tdo' style='font-size:16px'>👑 <b>Captain vs your rivals:</b> {_bold(rep['cap_advice'])}</div>", unsafe_allow_html=True)
+    section_head("🏟️", "The table", "squads as of the last finished gameweek")
+    st.markdown(_league_html(rep["table"]), unsafe_allow_html=True)
     if rep["truncated"]:
         st.caption(f"Showing the top {len(rep['table'])} of a larger league.")
     c1, c2 = st.columns(2)
     with c1:
-        st.markdown("**🎯 Your differentials** (few rivals own them)")
+        section_head("🎯", "Your differentials", "few rivals own them")
         if rep["differentials"]:
-            show_table(pd.DataFrame([{"Player": d_["name"], "Rivals owning": f"{d_['share'] * 100:.0f}%", "xP": d_["xp"]}
-                                     for d_ in rep["differentials"][:8]]))
+            st.markdown(_own_html(rep["differentials"][:8], "dif"), unsafe_allow_html=True)
         else:
             st.caption("None — your squad looks like everyone else's.")
     with c2:
-        st.markdown("**🧩 Template players you don't own** (most rivals have them)")
+        section_head("🧩", "Template players you don't own", "most rivals have them")
         if rep["missing"]:
-            show_table(pd.DataFrame([{"Player": d_["name"], "Rivals owning": f"{d_['share'] * 100:.0f}%", "xP": d_["xp"]}
-                                     for d_ in rep["missing"][:8]]))
+            st.markdown(_own_html(rep["missing"][:8], "tpl"), unsafe_allow_html=True)
         else:
             st.caption("You own every heavily-owned player.")
     if rep["captains"]:
         st.caption("Rival captains last gameweek: " + ", ".join(f"{c['name']} {c['share'] * 100:.0f}%" for c in rep["captains"]))
+
+
+def _bold(text: str) -> str:
+    import re
+    return re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", esc(text))
+
+
+def _league_html(table) -> str:
+    h = ["<div class='lg'><div class='lg-r hd'><span>#</span><span>Manager</span><span class='lg-n'>Points</span>"
+         "<span style='text-align:center'>Gap to you</span><span class='lg-n'>Last GW</span><span>Captain</span>"
+         "<span>Shared players</span><span>Chips left</span></div>"]
+    for r in table:
+        gap = r["gap"] if r["gap"] is not None else 0
+        gcls = "pos" if gap > 0 else "neg" if gap < 0 else ""
+        rk = int(r["rank"]) if r["rank"] is not None else 0
+        ov = r["overlap"]
+        ovh = (f"<div class='lg-ov'><span>{ov}</span><div class='bar'><div style='width:{min(100, ov / 15 * 100):.0f}%'></div></div></div>"
+               if ov is not None else "—")
+        chips = "".join(f"<span>{esc(c)}</span>" for c in r["chips"]) or "—"
+        h.append(f"<div class='lg-r {'me' if r['me'] else ''}'><div class='lg-rk {'g%d' % rk if rk in (1, 2, 3) else ''}'>{rk}</div>"
+                 f"<div class='lg-m'><b>{'⭐ ' if r['me'] else ''}{esc(r['manager'])}</b><i>{esc(r['team'])}</i></div>"
+                 f"<div class='lg-n'>{r['total']}</div><div class='lg-gap {gcls}'>{gap:+d}</div><div class='lg-n'>{r['last']}</div>"
+                 f"<div class='lg-cap'>{esc(r['captain'])}</div>{ovh}<div class='lg-ch'>{chips}</div></div>")
+    return "".join(h) + "</div>"
+
+
+def _own_html(rows, kind) -> str:
+    return "".join(f"<div class='own-r {kind}'><b>{esc(d['name'])}</b><div class='bar'><div style='width:{d['share'] * 100:.0f}%'></div></div>"
+                   f"<span>{d['share'] * 100:.0f}%</span><em>{d['xp']} xP</em></div>" for d in rows)
 
 
 # =============================================================================================================
@@ -333,7 +418,7 @@ def _read_plan(out) -> dict:
 
 def planner_page(out, players):
     ss, sq = st.session_state, st.session_state.squad
-    st.markdown("### 🗓️ Multi-week transfer planner")
+    section_head("🗓️", "Multi-week transfer planner")
     st.caption("Plan your moves for the next few gameweeks, see the free transfers, hits and expected points of each step, "
                "and get warned if injury news changes the plan. Saved to your account.")
     if sq is None or len(sq.ids) != C.SQUAD_SIZE or sq.vacancies:
@@ -352,11 +437,13 @@ def planner_page(out, players):
     plan = _read_plan(out)
     sim = multiplan.simulate(out, sq.ids, sq.bank, sq.selling, ft, plan)
 
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Free transfers now", ft)
-    c2.metric("Bank", f"£{sq.bank:.1f}m")
-    c3.metric(f"Plan vs holding ({multiplan.PLAN_WEEKS} GWs)", f"{sim['total_delta']:+.1f} xP")
-    c4.metric("Hits in the plan", f"−{sim['total_hits']}" if sim["total_hits"] else "0")
+    delta = sim["total_delta"]
+    stat_tiles([("Free transfers now", ft, "carried into the first week", "blue"),
+                ("Bank", f"£{sq.bank:.1f}m", "available to spend", ""),
+                (f"Plan vs holding · {multiplan.PLAN_WEEKS} GWs", f"{delta:+.1f} xP", "expected points gained by the plan",
+                 "good" if delta > 0.05 else "bad" if delta < -0.05 else ""),
+                ("Hits in the plan", f"−{sim['total_hits']}" if sim["total_hits"] else "0", "points paid for extra transfers",
+                 "bad" if sim["total_hits"] else "")])
     for a in multiplan.plan_alerts(out, plan, ss.plan_snapshot):
         st.warning(a)
 
@@ -389,14 +476,21 @@ def planner_page(out, players):
 
     label = _cmp_label(players)
     prev_ids = list(sq.ids)
+    st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
     for w in sim["weeks"]:
         gw, ko, ki = w["gw"], *_plan_keys(w["gw"])
-        has = bool(plan.get(gw))
-        title = f"GW{gw}" + (f" · {w['used']} transfer{'s' if w['used'] != 1 else ''}" if w["used"] else " · no transfers")
+        pills = ""
         if w["used"]:
-            title += f" · {w['delta']:+.1f} xP" + (f" · −{w['hit']} hit" if w["hit"] else "")
-        with st.expander(title, expanded=has or w["k"] == 1):
-            st.caption(f"{w['ft']} free transfer{'s' if w['ft'] != 1 else ''} available · bank after this week £{w['bank']:.1f}m")
+            pills += f"<span class='wk-pill'>{w['used']} transfer{'s' if w['used'] != 1 else ''}</span>"
+            pills += f"<span class='wk-pill {'good' if w['delta'] >= 0 else 'bad'}'>{w['delta']:+.1f} xP</span>"
+            if w["hit"]:
+                pills += f"<span class='wk-pill bad'>−{w['hit']} hit</span>"
+        else:
+            pills = "<span class='wk-pill'>no transfers · rolling</span>"
+        with st.container(key=f"wk_{gw}"):
+            st.markdown(f"<div class='wk-h'><span class='wk-gw'>GW{gw}</span>{pills}</div>"
+                        f"<div class='wk-sub'>{w['ft']} free transfer{'s' if w['ft'] != 1 else ''} available · "
+                        f"bank after this week £{w['bank']:.1f}m</div>", unsafe_allow_html=True)
             sell_opts = prev_ids
             ss[ko] = [x for x in ss.get(ko, []) if x in sell_opts]
             buy_opts = [i for i in players.sort_values("xp", ascending=False).index if i not in prev_ids]
@@ -409,12 +503,10 @@ def planner_page(out, players):
             for e in w["errors"]:
                 st.error(e)
             if w["pairs"]:
-                st.markdown("".join(f"<div class='transfer-row'><span class='tag'>OUT</span><span class='tname'>{esc(players.at[o, 'web_name'])}</span>"
-                                    f"<span class='tprice'>→</span><span class='tag' style='background:#27ae60'>IN</span>"
-                                    f"<span class='tname'>{esc(players.at[i, 'web_name'])}</span>"
-                                    f"<span class='tprice'>£{players.at[i, 'now_cost']:.1f}m</span></div>" for o, i in w["pairs"]),
-                            unsafe_allow_html=True)
-            st.caption(f"Starting XI projected at {w['pts']:.1f} xP (holding your current squad: {w['base_pts']:.1f}).")
+                st.markdown("<div class='mv' style='margin:2px 0 4px'>" + "".join(move_row_html(players, o, i) for o, i in w["pairs"])
+                            + "</div>", unsafe_allow_html=True)
+            st.markdown(f"<div class='wk-foot'>Starting XI projected at <b>{w['pts']:.1f} xP</b> "
+                        f"<span style='color:#6b7a89'>(holding your current squad: {w['base_pts']:.1f})</span></div>", unsafe_allow_html=True)
         prev_ids = w["ids"]
     st.caption("Projections use the model's expected points for each future gameweek. New signings are valued at today's "
                "price, so real selling prices may differ slightly.")
