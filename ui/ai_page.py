@@ -7,7 +7,7 @@ import streamlit as st
 from core import ai_manager, auth, team
 from core import config as C
 
-from . import data
+from . import data, extra_pages
 from .components import draw_readonly_squad, show_table
 
 POS_ORDER = {"GKP": 0, "DEF": 1, "MID": 2, "FWD": 3}
@@ -92,6 +92,7 @@ def ai_page(out, players):
             chart = pd.DataFrame({"The AI": ai_pts, **{k: v for k, v in series.items() if "(you)" in k}}, index=gws).cumsum()
             st.line_chart(chart)
         st.caption("Humans are scored on their real FPL points minus transfer hits for the same gameweeks the AI has played.")
+        extra_pages.report_card_panel(weeks, results)
     else:
         st.info(f"The AI starts with GW{start_gw}. Standings appear after that gameweek finishes.")
 
