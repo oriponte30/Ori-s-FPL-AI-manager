@@ -126,6 +126,32 @@ APP_CSS = f"""
 .ptable .pos {{ color: #1e8449; font-weight: 800; }} .ptable .neg {{ color: #c0392b; font-weight: 800; }}
 .legend {{ color: #5d6d7e; font-size: 13px; margin: 2px 0 10px; }}
 
+/* ---------- squad health, captain picker, compare ---------- */
+.hl {{ background: rgba(255,255,255,.93); border: 2px solid #f0a500; border-left: 8px solid #e67e22; border-radius: 16px; padding: 12px 18px; margin: 6px 0 14px; font-family: 'Segoe UI', Tahoma, sans-serif; box-shadow: 0 4px 16px rgba(0,0,0,.07); }}
+.hl-h {{ font-weight: 900; font-size: 17px; color: #7a4a00; margin-bottom: 6px; }}
+.hl-row {{ display: flex; gap: 10px; padding: 6px 0; border-top: 1px solid #f3e3c0; color: #1b2733; font-size: 14.5px; }}
+.hl-row:first-of-type {{ border-top: none; }}
+.hl-ic {{ font-size: 18px; line-height: 1.3; }}
+.hl-fix {{ color: #1e8449; font-weight: 700; font-size: 13.5px; margin-top: 2px; }}
+.st-key-cap_panel {{ background: rgba(255,255,255,.9); border-radius: 18px !important; border: 2px solid #e3e8ee !important; }}
+.cp-card {{ display: flex; flex-direction: column; align-items: center; text-align: center; background: #fff; border: 2px solid #e3e8ee; border-radius: 16px; padding: 12px 8px 10px; margin-bottom: 6px; min-height: 250px; font-family: 'Segoe UI', Tahoma, sans-serif; box-shadow: 0 3px 10px rgba(0,0,0,.06); }}
+.cp-card.best {{ border-color: #f1c40f; background: linear-gradient(180deg, #fffbe6, #fff 60%); box-shadow: 0 6px 18px rgba(241,196,15,.30); }}
+.cp-name {{ font-weight: 900; font-size: 16px; color: #1b2733; margin-top: 6px; }}
+.cp-sub {{ color: #7f8c8d; font-size: 12px; }}
+.cp-xp {{ font-size: 30px; font-weight: 900; color: #27ae60; line-height: 1.1; margin: 4px 0; }}
+.cp-xp span {{ font-size: 13px; color: #7f8c8d; font-weight: 700; }}
+.cp-tags {{ display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; margin-bottom: 4px; }}
+.cp-tag {{ font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: #eef2f7; color: #2c3e50; }}
+.cp-tag.gold {{ background: #fff0b3; color: #7a5a00; }} .cp-tag.green {{ background: #e3f8ec; color: #14532d; }}
+.cp-tag.blue {{ background: #e3f0ff; color: #0b4a99; }} .cp-tag.gray {{ background: #e6e9ed; color: #44525f; }}
+.cp-why {{ color: #5d6d7e; font-size: 12.5px; line-height: 1.35; }}
+table.cmp {{ width: 100%; border-collapse: collapse; font-family: 'Segoe UI', Tahoma, sans-serif; color: #1b2733; }}
+table.cmp thead th {{ padding: 14px 8px; text-align: center; font-size: 16px; font-weight: 900; background: transparent; }}
+table.cmp thead th .face {{ margin: 0 auto 6px; }} table.cmp thead th small {{ display: block; color: #7f8c8d; font-weight: 600; }}
+table.cmp tbody th {{ text-align: left; padding: 9px 14px; color: #5d6d7e; font-size: 13px; text-transform: uppercase; letter-spacing: .5px; width: 26%; }}
+table.cmp td {{ text-align: center; padding: 9px 8px; border-top: 1px solid #eef2f7; font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }}
+table.cmp td.win {{ background: rgba(46,204,113,.22); color: #14532d; font-weight: 900; }}
+
 /* ---------- small screens ---------- */
 @media (max-width: 700px) {{
   .block-container {{ padding-left: .6rem; padding-right: .6rem; }}
@@ -144,3 +170,12 @@ APP_CSS = f"""
 
 PITCH_LINES = ("<div class='pitch-lines'><div class='pl-half'></div><div class='pl-circle'></div>"
                "<div class='pl-box'></div><div class='pl-goal'></div></div>")
+
+
+# Dark mode: invert the whole page, then turn images/avatars back so photos and shirts keep their real colours.
+DARK_CSS = """
+<style>
+.stApp { filter: invert(0.92) hue-rotate(180deg); }
+.stApp img, .stApp svg image, .stApp [data-testid="stImage"], .stApp .shirt, .stApp video { filter: invert(1) hue-rotate(180deg); }
+</style>
+"""
