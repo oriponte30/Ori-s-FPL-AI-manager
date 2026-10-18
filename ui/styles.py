@@ -190,6 +190,12 @@ APP_CSS = f"""
 .wk-foot {{ margin-top: 8px; padding-top: 8px; border-top: 1px dashed #e3e8ee; color: #44525f; font-size: 13.5px; font-family: 'Segoe UI', Tahoma, sans-serif; }}
 .wk-foot b {{ color: #1b2733; }}
 
+/* ---------- what-if ---------- */
+.wi-pts {{ font-weight: 900; font-size: 16px; min-width: 84px; }} .wi-pts i {{ font-style: normal; color: #e74c3c; }} .wi-pts b {{ color: #1b2733; }}
+.wi-notes {{ flex: 1 1 200px; display: flex; flex-wrap: wrap; gap: 6px; }}
+.wi-n {{ border-radius: 999px; padding: 3px 11px; font-size: 13px; font-weight: 800; background: #eef2f7; color: #2c3e50; }}
+.wi-n.t {{ background: #e3f0ff; color: #0b4a99; }} .wi-n.l {{ background: #e8f8ef; color: #14532d; }} .wi-n.c {{ background: #fff4d6; color: #7a5a00; }}
+
 /* ---------- season rows ---------- */
 .aud {{ display: flex; flex-direction: column; gap: 8px; font-family: 'Segoe UI', Tahoma, sans-serif; margin: 6px 0 12px; }}
 .aud-r {{ display: flex; align-items: center; gap: 10px; background: rgba(255,255,255,.95); border: 1px solid #e3e8ee; border-radius: 14px; padding: 8px 12px; box-shadow: 0 3px 10px rgba(0,0,0,.05); flex-wrap: wrap; color: #1b2733; }}
@@ -217,6 +223,43 @@ APP_CSS = f"""
 .own-r b {{ min-width: 110px; font-weight: 900; }} .own-r .bar {{ flex: 1; height: 9px; background: #e6ebf1; border-radius: 6px; overflow: hidden; }} .own-r .bar > div {{ height: 100%; border-radius: 6px; }}
 .own-r.dif .bar > div {{ background: linear-gradient(90deg, #27ae60, #7bed9f); }} .own-r.tpl .bar > div {{ background: linear-gradient(90deg, #e74c3c, #ff9f93); }}
 .own-r span {{ font-weight: 800; font-size: 13px; min-width: 44px; text-align: right; }} .own-r em {{ font-style: normal; background: #1b2733; color: #00ff85; font-size: 12px; font-weight: 800; border-radius: 8px; padding: 2px 8px; }}
+/* ---------- rival squad viewer ---------- */
+.rv {{ font-family: 'Segoe UI', Tahoma, sans-serif; color: #1b2733; margin: 8px 0 16px; }}
+.rv-h {{ display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; background: rgba(255,255,255,.95); border: 1px solid #e3e8ee; border-radius: 16px 16px 0 0; padding: 10px 16px; }}
+.rv-h b {{ font-size: 18px; font-weight: 900; margin-right: 8px; }} .rv-h i {{ font-style: normal; color: #6b7a89; font-size: 13px; }} .rv-s {{ font-size: 13.5px; color: #44525f; font-weight: 600; }}
+.rv-pitch {{ background-color: #3b823e; background-image: repeating-linear-gradient(0deg, transparent, transparent 9%, rgba(0,0,0,0.07) 9%, rgba(0,0,0,0.07) 18%); border: 3px solid #fff; padding: 14px 6px 8px; display: flex; flex-direction: column; gap: 10px; }}
+.rv-line {{ display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }}
+.rv-p {{ position: relative; width: 104px; display: flex; flex-direction: column; align-items: center; background: rgba(15,20,25,.88); border: 2px solid transparent; border-radius: 12px; padding: 6px 4px 6px; text-align: center; }}
+.rv-p.mine {{ border-color: #00ff85; box-shadow: 0 0 10px rgba(0,255,133,.45); }}
+.rv-p img.shirt {{ width: 38px; height: auto; }} .rv-p b {{ color: #fff; font-size: 13px; font-weight: 900; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }}
+.rv-p i {{ font-style: normal; color: #b8c2cf; font-size: 11px; }} .rv-p em {{ font-style: normal; color: #00ff85; font-size: 11.5px; font-weight: 800; }}
+.rv-b {{ position: absolute; top: -6px; right: -4px; width: 20px; height: 20px; border-radius: 50%; font-size: 11px; font-weight: 900; display: flex; align-items: center; justify-content: center; background: #111; color: #00ff85; border: 2px solid #00ff85; }}
+.rv-b.v {{ color: #fff; border-color: #aaa; }}
+.rv-bench {{ display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; align-items: center; background: rgba(15,20,25,.94); border: 2px dashed #00ff85; border-radius: 0 0 16px 16px; padding: 10px 8px; }}
+.rv-bench > span {{ color: #00ff85; font-weight: 900; font-size: 12px; letter-spacing: 2px; margin-right: 6px; }}
+.rv-key {{ font-size: 12px; color: #6b7a89; margin-top: 6px; }} .rv-sw {{ display: inline-block; width: 12px; height: 12px; border: 2px solid #00ff85; border-radius: 4px; background: #1b2733; vertical-align: -2px; }}
+.lg-d {{ display: block; }}
+.lg-d > summary {{ list-style: none; cursor: pointer; transition: box-shadow .15s ease, transform .15s ease; }}
+.lg-d > summary::-webkit-details-marker {{ display: none; }}
+.lg-d > summary:hover {{ box-shadow: 0 6px 18px rgba(0,0,0,.14); transform: translateY(-1px); }}
+.lg-chev {{ display: inline-block; color: #e74c3c; font-size: 12px; transition: transform .15s ease; }}
+.lg-d[open] .lg-chev {{ transform: rotate(180deg); }}
+.lg-d[open] > summary {{ border-bottom-left-radius: 0; border-bottom-right-radius: 0; }}
+.lg-r.hd small {{ text-transform: none; font-weight: 600; letter-spacing: 0; opacity: .85; }}
+.lg-body {{ background: rgba(255,255,255,.97); border: 1px solid #e3e8ee; border-top: none; border-radius: 0 0 14px 14px; padding: 10px 16px 12px; margin-top: -2px; color: #1b2733; box-shadow: 0 6px 16px rgba(0,0,0,.08); }}
+.sq-top {{ display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }}
+.sq-key {{ margin-left: auto; font-size: 12px; color: #6b7a89; font-weight: 600; }}
+.sq-p {{ position: relative; display: inline-flex; align-items: center; gap: 6px; background: #eef2f7; border-radius: 999px; padding: 4px 12px; font-weight: 800; font-size: 14px; }}
+.sq-p small {{ color: #6b7a89; font-weight: 700; font-size: 11px; }}
+.sq-p.mine {{ background: #e3f8ec; box-shadow: inset 0 0 0 2px #27ae60; }}
+.sq-sh {{ color: #27ae60; font-size: 11px; }}
+.sq-p em {{ font-style: normal; display: inline-flex; align-items: center; justify-content: center; width: 19px; height: 19px; border-radius: 50%; font-size: 11px; font-weight: 900; background: #111; color: #00ff85; border: 2px solid #00ff85; box-sizing: border-box; }}
+.sq-p em.v {{ color: #fff; border-color: #888; }}
+.sq-b {{ display: inline-flex; align-items: center; gap: 6px; background: #1b2733; color: #fff; border-radius: 999px; padding: 3px 12px 3px 5px; font-weight: 700; font-size: 13px; }}
+.sq-b em {{ font-style: normal; background: #00ff85; color: #111; border-radius: 50%; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; font-size: 10.5px; font-weight: 900; }}
+.mv-pos.BEN {{ background: #1b2733; }}
+.aud-note {{ font-size: 12px; color: #6b7a89; font-weight: 700; white-space: nowrap; }}
+.aud-r.idle {{ opacity: .75; }}
 @media (max-width: 900px) {{ .lg-r {{ grid-template-columns: 34px 1fr 60px 70px; }} .lg-r > :nth-child(n+5) {{ display: none; }} }}
 
 /* ---------- squad health, captain picker, compare ---------- */
@@ -244,6 +287,19 @@ table.cmp thead th .face {{ margin: 0 auto 6px; }} table.cmp thead th small {{ d
 table.cmp tbody th {{ text-align: left; padding: 9px 14px; color: #5d6d7e; font-size: 13px; text-transform: uppercase; letter-spacing: .5px; width: 26%; }}
 table.cmp td {{ text-align: center; padding: 9px 8px; border-top: 1px solid #eef2f7; font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }}
 table.cmp td.win {{ background: rgba(46,204,113,.22); color: #14532d; font-weight: 900; }}
+
+/* ---------- season sections, clickable league rows, observer mode ---------- */
+.st-key-season_nav button[aria-checked="true"], .st-key-season_nav button[aria-pressed="true"], .st-key-season_nav button[data-selected="true"] {{ background: #e74c3c !important; border-color: #e74c3c !important; }}
+.st-key-season_nav button[aria-checked="true"] p, .st-key-season_nav button[aria-pressed="true"] p, .st-key-season_nav button[data-selected="true"] p {{ color: #fff !important; }}
+.st-key-season_nav button p {{ font-size: 15px; font-weight: 800; }}
+.st-key-lg_rows {{ gap: 6px !important; }}
+[class*="st-key-card_lg_"] [data-testid="stMarkdownContainer"] {{ margin-bottom: 0 !important; }}
+[class*="st-key-card_lg_"] .lg-r {{ transition: all .15s ease; }}
+[class*="st-key-card_lg_"]:hover .lg-r {{ border-color: #e74c3c; box-shadow: 0 6px 18px rgba(231,76,60,.22); transform: translateY(-1px); }}
+.obs-note {{ background: rgba(255,244,214,.95); border: 2px solid #f0a500; border-radius: 14px; padding: 10px 16px; color: #5c4300; font-size: 15px; font-family: 'Segoe UI', Tahoma, sans-serif; }}
+.obs-h {{ display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; background: rgba(15,20,25,.95); border: 2px solid #00ff85; border-radius: 16px; padding: 12px 20px; margin: 10px 0 14px; font-family: 'Segoe UI', Tahoma, sans-serif; }}
+.obs-n {{ color: #fff; font-size: 24px; font-weight: 900; }} .obs-t {{ color: #00ff85; font-size: 14px; font-weight: 700; margin-left: 10px; }}
+.obs-s {{ color: #cfd8e3; font-size: 14px; }} .obs-s b {{ color: #fff; }}
 
 /* ---------- small screens ---------- */
 @media (max-width: 700px) {{
