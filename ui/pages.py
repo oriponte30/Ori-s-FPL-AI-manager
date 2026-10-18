@@ -658,7 +658,9 @@ def _transfer_panel(pid, p, players, sq):
 def profile_page(pid, out, players):
     ss, sq = st.session_state, st.session_state.squad
     p = players.loc[pid]
-    in_squad = sq is not None and pid in sq.ids
+    obs = ss.get("observe")
+    ro = ss.get("profile_ro")
+    in_squad = sq is not None and pid in sq.ids and not obs and not ro
     sell = sq.selling.get(pid, p["now_cost"]) if sq is not None else p["now_cost"]
     price_txt = f"Sell £{sell:.1f}m (now £{p['now_cost']:.1f}m)" if in_squad else f"Price £{p['now_cost']:.1f}m"
     news = f"<p class='accent' style='margin:6px 0 0;'>📰 {esc(p['news'])}</p>" if p["news"] else ""
@@ -672,7 +674,13 @@ def profile_page(pid, out, players):
         <h3 class='accent'>{esc(p['team_name'])} • {esc(p['position'])}</h3>
         <p style='margin:0;'>{price_txt} · <b>AI xP {p['xp']:.1f}</b> (FPL's own: {p['fpl_ep']:.1f}) · Own {p['selected_by_percent']:.1f}%{trend}</p>{news}</div>
     </div></div>""", unsafe_allow_html=True)
-    if in_squad:
+    if obs:
+        wide_button(f"⬅️ Back to {obs['manager']}'s team", on_click=actions.close_profile)
+        st.caption(f"👀 You're looking at {obs['manager']}'s squad — view only.")
+    elif ro:
+        wide_button(ro, on_click=actions.close_profile)
+        st.caption("This is a what-if view — nothing here changes your real team.")
+    elif in_squad:
         info = sq.info[pid]
         starter = info["order"] <= 11
         c1, c2, c3, c4, c5 = st.columns(5)
