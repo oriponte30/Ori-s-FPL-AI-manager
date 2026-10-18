@@ -16,6 +16,7 @@ from . import data, session_cookie
 PAGE_SQUAD, PAGE_LAB, PAGE_DB, PAGE_SLEEP = "👕 My Squad", "🧪 AI Lab", "📖 Players", "💎 Sleepers"
 PAGE_AI = "🏆 Beat the AI"
 PAGE_FIX, PAGE_CHIPS, PAGE_PRICE = "📅 Fixtures", "🎯 Chips", "💰 Prices"
+PAGE_PLAN, PAGE_SEASON = "🗓️ Planner", "📈 Season"
 
 DEFAULTS = dict(
     squad=None, score={}, page=PAGE_SQUAD, view=None, market_pos=None, selected=None, mode=None, swap_src=None,
@@ -23,7 +24,7 @@ DEFAULTS = dict(
     horizon=C.DEFAULT_HORIZON, half_life=C.DEFAULT_HALF_LIFE, min_value=96.0, db_limit=24, run_counter=0,
     gate_enabled=True, gate_horizon=C.GATE_HORIZON, gate_min_gain=C.GATE_MIN_GAIN, gate_flex=C.GATE_FLEX_BASE,
     user=None, auth_error=None, pending_cookie=None, session_token=None, is_draft=False, recovery_notice=None, reset_result=None,
-    otp_pending=None, phone_nudge_hidden=False,
+    otp_pending=None, phone_nudge_hidden=False, plan_loaded=False, plan_snapshot=None, dark=False, tg_error=None,
 )
 
 
@@ -506,3 +507,42 @@ def auto_lineup():
     if len(sq.ids) == C.SQUAD_SIZE and not sq.vacancies:
         sq.info = best_lineup(sq.ids, players()["position"].to_dict(), ss.score)
         flash("Best XI and captain picked.", "✨")
+
+
+# ---- Telegram alerts ----------------------------------------------------------------------------------------------
+def telegram_check():
+    """'I sent the code': look for it in the bot's messages and link that chat."""
+    from core import telegram, user_store
+    ss = st.session_state
+    try:
+        chat = telegram.find_chat_for_code(telegram.link_code(ss.user.id))
+        if not chat:
+            ss.tg_error = "I haven't seen your code yet. Send it to the bot in Telegram, wait a few seconds, and press Check again."
+            return
+        user_store.set_telegram(ss.user.id, chat)
+        telegram.send(chat, "✅ Linked! You'll get a short summary before each gameweek deadline.")
+    except telegram.TelegramError as e:
+        ss.tg_error = str(e)
+        return
+    ss.tg_error = None
+    flash("Telegram linked.", "🔔")
+
+
+def telegram_unlink():
+    from core import user_store
+    user_store.set_telegram(st.session_state.user.id, None)
+    st.session_state.tg_error = None
+    flash("Telegram alerts switched off.", "🔕")
+
+
+def telegram_test():
+    from core import telegram, user_store
+    ss = st.session_state
+    chat = user_store.get_telegram(ss.user.id)
+    try:
+        telegram.send(chat, "🔔 Test message from Ori's AI FPL manager. Alerts are working.")
+    except telegram.TelegramError as e:
+        ss.tg_error = str(e)
+        return
+    ss.tg_error = None
+    flash("Test message sent.", "🔔")
