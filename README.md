@@ -147,6 +147,24 @@ with it over the same gameweeks (page "🏆 Beat the AI").
   its transfers page. The app never writes to your FPL team.
 * **Tests in CI**: `.github/workflows/tests.yml` runs `pytest` on every push and pull request.
 
+## Newer pages and tools
+
+- **Squad tab**: captain picker (best 5 options, one-click "Make captain"), squad-health banner (injuries, rotation risk, blank gameweeks), share-your-team image.
+- **🗓️ Plan**: multi-week transfer planner (suggest a plan, edit it by hand, save it; saved plans reload on your next visit).
+- **📅 Season**: your season so far, transfer audit, captaincy audit, and a mini-league spy comparing your captain and squad with your rivals.
+- **Player database**: pick 2-4 players for a side-by-side comparison.
+- **Beat the AI**: a "How accurate is the model?" report card.
+- **🌙 Dark mode** toggle at the top of the sidebar.
+
+### Telegram deadline alerts (free)
+
+1. In Telegram, message **@BotFather**, send `/newbot`, and copy the bot token and the bot's username.
+2. Streamlit secrets: add `TELEGRAM_BOT_TOKEN = "..."` and `TELEGRAM_BOT_NAME = "your_bot_username"`.
+3. GitHub repo, Settings, Secrets and variables, Actions: add `TELEGRAM_BOT_TOKEN` (same token) next to the existing `DATABASE_URL`.
+4. In the app's sidebar open "Deadline alerts", send the shown code to your bot, press "Check".
+
+`.github/workflows/alerts.yml` runs hourly and sends one message ~24h and one ~3h before each deadline (once per user per gameweek).
+
 ## Deploying
 Streamlit Community Cloud / any host: push this folder, set the main file to `app.py`. The FPL API is public; the model is
 cached for 10 minutes and shared across users. For more than a handful of users, set `DATABASE_URL` to a Postgres database
