@@ -191,6 +191,23 @@ def _wi_ids(t):
     return {int(b.key.rsplit("_", 1)[1]) for b in t.button if (b.key or "").startswith("cbtn_wi_")}
 
 
+def _wp_ids(t, role):
+    return [int(b.key.rsplit("_", 1)[1]) for b in t.button if (b.key or "").startswith(f"cbtn_wp_{role}_")]
+
+
+def _wp_click(t, role, pid):
+    next(b for b in t.button if b.key == f"cbtn_wp_{role}_{pid}").click().run()
+
+
+def _transfer(t, out_id):
+    _wp_click(t, "out", out_id)
+    cands = _wp_ids(t, "in")
+    assert cands                                                                   # same-position candidates appear
+    _wp_click(t, "in", cands[0])
+    next(b for b in t.button if b.key == "wi_do_t").click().run()
+    return cands[0]
+
+
 def test_whatif_shows_a_pitch_and_navigates_between_gameweeks(monkeypatch):
     t = _wi_app(monkeypatch)
     assert len(_wi_ids(t)) == 15                                                   # every player opens his profile
@@ -211,11 +228,7 @@ def test_whatif_transfers_carry_forward_but_never_backwards(monkeypatch):
     gw3 = t.session_state["wi"]["gw"]
     assert gw3 == last - 3
     out_id = sorted(squad)[0]
-    t.selectbox(key="wi_out").set_value(out_id).run()
-    assert t.selectbox(key="wi_in").options                                        # same-position candidates appear
-    t.selectbox(key="wi_in").select_index(0).run()
-    new_id = t.selectbox(key="wi_in").value
-    next(b for b in t.button if b.key == "wi_do_t").click().run()
+    new_id = _transfer(t, out_id)
     assert not t.exception, t.exception
     assert new_id in _wi_ids(t) and out_id not in _wi_ids(t)
     assert "Your changes" in _text(t) and "What it would have been worth" in _text(t)
@@ -224,10 +237,7 @@ def test_whatif_transfers_carry_forward_but_never_backwards(monkeypatch):
     assert new_id in _wi_ids(t)
     # a second change in a later gameweek stacks on top
     out2 = next(i for i in sorted(_wi_ids(t)) if i != new_id and i not in (out_id,))
-    t.selectbox(key="wi_out").set_value(out2).run()
-    t.selectbox(key="wi_in").select_index(0).run()
-    new2 = t.selectbox(key="wi_in").value
-    next(b for b in t.button if b.key == "wi_do_t").click().run()
+    new2 = _transfer(t, out2)
     assert {new_id, new2} <= _wi_ids(t)
     # ...and going back before it removes it again but keeps the first one; the real squad returns before both
     next(b for b in t.button if b.key == "wi_prev").click().run()
@@ -251,9 +261,30 @@ def test_whatif_profile_is_read_only_and_returns_to_the_time_machine(monkeypatch
 def test_whatif_captain_change_and_undo(monkeypatch):
     t = _wi_app(monkeypatch)
     start = next(i for i in sorted(_wi_ids(t)))
-    t.selectbox(key="wi_cap").select_index(1).run()
+    t.session_state["wi_mode"] = "👑 Captain"
+    t.run()
+    assert len(_wp_ids(t, "cap")) == 11                                            # every starter can take the armband
+    _wp_click(t, "cap", _wp_ids(t, "cap")[1])
     next(b for b in t.button if b.key == "wi_do_c").click().run()
     assert not t.exception, t.exception
     assert t.session_state["wi"]["edits"]["captain"]
     next(b for b in t.button if b.key == "wi_reset").click().run()
     assert not t.session_state["wi"]["edits"]["captain"] and "Your changes" not in _text(t)
+
+
+def test_whatif_picker_selection_toggles_and_the_buy_list_appears_only_after_a_sell(monkeypatch):
+    t = _wi_app(monkeypatch)
+    assert len(_wp_ids(t, "out")) == 15 and not _wp_ids(t, "in")                   # nothing to buy until someone is picked
+    assert next(b for b in t.button if b.key == "wi_do_t").disabled
+    pid = _wp_ids(t, "out")[3]
+    _wp_click(t, "out", pid)
+    assert _wp_ids(t, "in") and t.session_state["wi"]["sel"]["out"] == pid
+    _wp_click(t, "out", pid)                                                       # tapping again un-selects
+    assert not _wp_ids(t, "in") and not t.exception, t.exception
+
+
+def test_whatif_bench_swap_picker_lists_bench_and_starters(monkeypatch):
+    t = _wi_app(monkeypatch)
+    t.session_state["wi_mode"] = "🪑 Bench swap"
+    t.run()
+    assert len(_wp_ids(t, "start")) == 4 and len(_wp_ids(t, "sit")) == 11 and not t.exception, t.exception
