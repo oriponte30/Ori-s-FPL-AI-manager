@@ -209,20 +209,33 @@ def _wi() -> dict:
 def _wi_go(gw: int):
     st.session_state.wi["gw"] = int(gw)
     st.session_state["wi_gw_w"] = int(gw)
+    _wi_clear_inputs()
 
 
 def _wi_slider():
     st.session_state.wi["gw"] = int(st.session_state["wi_gw_w"])
+    _wi_clear_inputs()
 
 
 def _wi_clear_inputs():
-    for k in ("wi_out", "wi_in", "wi_cap", "wi_start", "wi_sit"):
-        st.session_state[k] = None
+    st.session_state.wi["sel"] = {}
+    st.session_state["wi_q"] = ""
+
+
+def _wi_sel() -> dict:
+    return st.session_state.wi.setdefault("sel", {})
+
+
+def _wi_pick(role: str, pid: int):
+    sel = _wi_sel()
+    sel[role] = None if sel.get(role) == pid else int(pid)
+    if role == "out":
+        sel.pop("in", None)                                   # a different player to sell: choose who to buy again
 
 
 def _wi_add_transfer():
     ss = st.session_state
-    o, i = ss.get("wi_out"), ss.get("wi_in")
+    o, i = _wi_sel().get("out"), _wi_sel().get("in")
     if o is not None and i is not None:
         ss.wi["edits"]["transfers"].append({"gw": int(ss.wi["gw"]), "out": int(o), "in": int(i)})
     _wi_clear_inputs()
@@ -230,7 +243,7 @@ def _wi_add_transfer():
 
 def _wi_set_captain():
     ss = st.session_state
-    c = ss.get("wi_cap")
+    c = _wi_sel().get("cap")
     if c is not None:
         ss.wi["edits"]["captain"][int(ss.wi["gw"])] = int(c)
     _wi_clear_inputs()
@@ -238,7 +251,7 @@ def _wi_set_captain():
 
 def _wi_add_swap():
     ss = st.session_state
-    a_, b_ = ss.get("wi_start"), ss.get("wi_sit")
+    a_, b_ = _wi_sel().get("start"), _wi_sel().get("sit")
     if a_ is not None and b_ is not None:
         ss.wi["edits"]["lineup"].setdefault(int(ss.wi["gw"]), []).append((int(a_), int(b_)))
     _wi_clear_inputs()
@@ -258,6 +271,98 @@ def _wi_remove(kind: str, key):
 def _wi_reset():
     st.session_state.wi["edits"] = whatif.empty_edits()
     _wi_clear_inputs()
+
+
+def _wi_step(n: int, title: str, sub: str = ""):
+    st.markdown(f"<div class='wp-step'><b>{n}</b>{esc(title)} <i>{esc(sub)}</i></div>", unsafe_allow_html=True)
+
+
+def _wi_card(players, pid: int, role: str, sel: dict, gp: dict, tone: str, g: int, cap_id, vice_id, bench: bool = False):
+    p = players.loc[pid].to_dict()
+    pts = int(gp.get(pid, 0))
+    pcls = "hi" if pts >= 8 else "lo" if pts <= 1 else ""
+    badge = "<span class='wp-c'>C</span>" if pid == cap_id else "<span class='wp-c v'>V</span>" if pid == vice_id else ""
+    on = "on" if sel.get(role) == pid else ""
+    with st.container(key=f"card_wp_{role}_{pid}"):
+        st.markdown(f"<div class='wp {tone} {on} {'bench' if bench else ''}'><span class='wp-ok'>✓</span>{badge}{face_html(p)}"
+                    f"<div class='wp-n'>{esc(p['web_name'])}</div>"
+                    f"<div class='wp-m'>{esc(p['team_short'])} · {esc(p['position'])} · £{p['now_cost']:.1f}m</div>"
+                    f"<div class='wp-pts {pcls}'>{pts} pts</div></div>", unsafe_allow_html=True)
+        st.button("pick", key=f"cbtn_wp_{role}_{pid}", on_click=_wi_pick, args=(role, int(pid)), help=f"{p['full_name']} · GW{g}: {pts} pts")
+
+
+def _wi_grid(players, pids, role: str, sel: dict, gp: dict, tone: str, g: int, cap_id, vice_id, ncols: int = 5, key: str = "", bench: bool = False):
+    with st.container(key=f"wp_grid_{key}"):
+        for k in range(0, len(pids), ncols):
+            chunk = pids[k:k + ncols]
+            cols = st.columns(ncols)
+            for col, pid in zip(cols, chunk):
+                with col:
+                    _wi_card(players, pid, role, sel, gp, tone, g, cap_id, vice_id, bench)
+
+
+def _wi_prev(players, pid: int, cls: str, tag: str, gp: dict) -> str:
+    p = players.loc[pid].to_dict()
+    return (f"<div class='mv-{cls}'>{face_html(p)}<div class='mv-pn'><b>{esc(p['web_name'])}</b>"
+            f"<i>{esc(p['team_short'])} · {esc(p['position'])} · £{p['now_cost']:.1f}m · {int(gp.get(pid, 0))} pts</i></div>"
+            f"<span class='mv-tag'>{tag}</span></div>")
+
+
+def _wi_pp(players, pid, cls: str) -> str:
+    if pid not in players.index:
+        return f"<span class='wp-pp {cls}'>#{pid}</span>"
+    p = players.loc[pid].to_dict()
+    return f"<span class='wp-pp {cls}'>{face_html(p)}{esc(p['web_name'])}</span>"
+
+
+def _wi_chg_html(players, kind: str, a_, b_, inline: bool = False) -> str:
+    if kind == "t":
+        body = f"{_wi_pp(players, a_, 'out')}<span class='ar'>➜</span>{_wi_pp(players, b_, 'in')}"
+    elif kind == "c":
+        body = f"<span class='wp-kind'>👑 captain</span>{_wi_pp(players, a_, 'cap')}"
+    else:
+        body = f"<span class='wp-kind'>🪑 starts</span>{_wi_pp(players, a_, 'in')}<span class='wp-kind'>for</span>{_wi_pp(players, b_, 'sit')}"
+    return f"<span class='wp-chg'>{body}</span>" if not inline else f"<span class='wp-chg' style='flex:none'>{body}</span>"
+
+
+def _wi_chart(res: dict, hist: dict):
+    rows = res["rows"]
+    total = sum(r["delta"] for r in rows)
+    pill = "pos" if total > 0.05 else "neg" if total < -0.05 else ""
+    df = pd.DataFrame({"GW": [r["gw"] for r in rows], "Change": [round(r["delta"], 1) for r in rows],
+                       "Real": [round(hist.get(r["gw"], r["base"]), 0) for r in rows],
+                       "With": [round(hist.get(r["gw"], r["base"]) + r["delta"], 0) for r in rows]})
+    df["Running"] = df["Change"].cumsum().round(1)
+    with st.container(key="chart_whatif"):
+        st.markdown(f"<div class='ch-h'><div><div class='ch-t'>Points gained or lost per gameweek</div>"
+                    f"<div class='ch-s'>Each bar is one gameweek against your real team; the dotted line is the running total</div></div>"
+                    f"<span class='ch-pill {pill}'>{total:+.0f} pts net</span></div>"
+                    "<div class='ch-leg'><span><i style='background:#27ae60'></i>better than real</span>"
+                    "<span><i style='background:#ec7063'></i>worse than real</span><span><i style='background:#1b2733'></i>running total</span></div>",
+                    unsafe_allow_html=True)
+        x = {"field": "GW", "type": "ordinal", "axis": {"title": None, "labelAngle": 0, "labelExpr": "'GW' + datum.value", "labelPadding": 6}}
+        y = {"field": "Change", "type": "quantitative", "axis": {"title": None, "tickCount": 5, "labelExpr": "datum.value > 0 ? '+' + datum.value : datum.value"}}
+        tip = [{"field": "GW", "title": "Gameweek"}, {"field": "Real", "title": "Real points"}, {"field": "With", "title": "With your changes"},
+               {"field": "Change", "title": "Difference", "format": "+d"}, {"field": "Running", "title": "Running total", "format": "+d"}]
+        color = {"condition": {"test": "datum.Change >= 0", "value": "#27ae60"}, "value": "#ec7063"}
+        spec = {"height": 250, "layer": [
+            {"mark": {"type": "rule", "color": "#1b2733", "strokeWidth": 1.2, "opacity": .55}, "encoding": {"y": {"datum": 0}}},
+            {"transform": [{"filter": "datum.Change != 0"}],
+             "mark": {"type": "bar", "cornerRadius": 7, "width": {"band": 0.5}},
+             "encoding": {"x": x, "y": y, "color": color, "tooltip": tip}},
+            {"transform": [{"filter": "datum.Change == 0"}],
+             "mark": {"type": "point", "shape": "stroke", "size": 260, "color": "#b2bec3", "strokeWidth": 3},
+             "encoding": {"x": x, "y": {"datum": 0}, "tooltip": tip}},
+            {"transform": [{"filter": "datum.Change > 0"}],
+             "mark": {"type": "text", "fontSize": 13, "fontWeight": "bold", "dy": -10, "color": "#1b2733"},
+             "encoding": {"x": x, "y": y, "text": {"field": "Change", "type": "quantitative", "format": "+d"}}},
+            {"transform": [{"filter": "datum.Change < 0"}],
+             "mark": {"type": "text", "fontSize": 13, "fontWeight": "bold", "dy": 14, "color": "#1b2733"},
+             "encoding": {"x": x, "y": y, "text": {"field": "Change", "type": "quantitative", "format": "+d"}}},
+            {"mark": {"type": "line", "interpolate": "monotone", "color": "#1b2733", "strokeDash": [5, 4], "strokeWidth": 2,
+                      "point": {"filled": True, "fill": "#1b2733", "stroke": "#fff", "strokeWidth": 2, "size": 70}},
+             "encoding": {"x": x, "y": {"field": "Running", "type": "quantitative"}, "tooltip": tip}}]}
+        _chart(spec, df)
 
 
 def _whatif(out, players, tid):
@@ -316,8 +421,8 @@ def _whatif(out, players, tid):
              (f"GW{g} · with your changes", f"{with_pts:.0f}" if with_pts is not None else "—",
               "same week, your calls" if sq["notes"] else "no changes apply this week", "blue")]
     if res["from_gw"] is not None:
-        tiles.append((f"Total from GW{res['from_gw']} to GW{last}", f"{res['delta']:+.0f}", "better off" if res["delta"] > 0.05 else
-                      "worse off" if res["delta"] < -0.05 else "no difference", "good" if res["delta"] > 0.05 else "bad" if res["delta"] < -0.05 else ""))
+        tiles.append((f"Total from GW{res['from_gw']} to GW{last}", f"{res['delta']:+.0f}", (("better off" if res["delta"] > 0.05 else "worse off" if res["delta"] < -0.05 else "no difference")
+                                                              + (f" · incl. {int(res['hits'])} in hits" if res.get("hits") else "")), "good" if res["delta"] > 0.05 else "bad" if res["delta"] < -0.05 else ""))
     else:
         tiles.append(("Total difference", "—", "make a change to see it", ""))
     tiles.append((f"This gameweek's difference", f"{d_gw:+.0f}", "", "good" if d_gw > 0.05 else "bad" if d_gw < -0.05 else ""))
@@ -337,50 +442,77 @@ def _whatif(out, players, tid):
     st.caption("Cards show the points each player scored that gameweek. Tap a player to open his profile.")
 
     # ---- make a change ------------------------------------------------------------------------------------
-    section_head("🛠️", f"Change something in GW{g}", "it carries forward to later gameweeks" )
-    ids = [s_["id"] for s_ in sq["slots"]]
-    base_lab = _cmp_label(players)
-    plabel = lambda i: f"{players.at[i, 'web_name']} ({players.at[i, 'team_short']}) · {int(gp.get(i, 0))} pts"     # noqa: E731
+    section_head("🛠️", f"Change something in GW{g}", "tap players to choose · it carries forward to later gameweeks")
+    ids = [s_["id"] for s_ in sq["slots"] if s_["id"] in players.index]
+    starters, bench = ids[:11], ids[11:]
+    cap_id = next((s_["id"] for s_ in sq["slots"] if s_["cap"]), None)
+    vice_id = next((s_["id"] for s_ in sq["slots"] if s_["vice"]), None)
+    sel = _wi_sel()
+    nm = lambda i: esc(players.at[i, "web_name"]) if i in players.index else f"#{i}"                  # noqa: E731
     with st.container(key="wi_edit"):
-        c1, c2, c3 = st.columns(3)
-        with c1:
-            st.markdown("**🔁 Transfer**")
-            st.selectbox("Sell", ids, index=None, key="wi_out", format_func=plabel, placeholder="Sell…", label_visibility="collapsed")
-            o = st.session_state.get("wi_out")
-            cands = []
+        modes = ["🔁 Transfer", "👑 Captain", "🪑 Bench swap"]
+        mode = st.segmented_control("What do you want to change?", modes, default=modes[0], key="wi_mode", label_visibility="collapsed") or modes[0]
+        if mode == modes[0]:
+            _wi_step(1, "Who do you sell?", f"pick someone from your GW{g} squad")
+            _wi_grid(players, ids, "out", sel, gp, "red", g, cap_id, vice_id, ncols=5, key="a")
+            o = sel.get("out")
             if o is not None and o in players.index:
                 pos = players.at[o, "position"]
-                cands = [i for i in players.index if players.at[i, "position"] == pos and i not in ids]
-                cands.sort(key=lambda i: -gp.get(i, 0))
-                cands = cands[:150]
-            st.selectbox("Buy", cands, index=None, key="wi_in", format_func=plabel, placeholder="…and buy (same position)",
-                         disabled=o is None, label_visibility="collapsed")
-            wide_button("➕ Make this transfer", key="wi_do_t", on_click=_wi_add_transfer,
-                        disabled=st.session_state.get("wi_out") is None or st.session_state.get("wi_in") is None)
-        with c2:
-            st.markdown("**👑 Captain**")
-            starters = ids[:11]
-            st.selectbox("Captain", starters, index=None, key="wi_cap", format_func=plabel, placeholder="Pick a captain…", label_visibility="collapsed")
-            wide_button("👑 Make captain", key="wi_do_c", on_click=_wi_set_captain, disabled=st.session_state.get("wi_cap") is None)
-        with c3:
-            st.markdown("**🪑 Start a bench player**")
-            st.selectbox("Start", ids[11:], index=None, key="wi_start", format_func=plabel, placeholder="Bench player to start…", label_visibility="collapsed")
-            st.selectbox("Instead of", starters, index=None, key="wi_sit", format_func=plabel, placeholder="…instead of", label_visibility="collapsed")
-            wide_button("🪑 Swap them", key="wi_do_l", on_click=_wi_add_swap,
-                        disabled=st.session_state.get("wi_start") is None or st.session_state.get("wi_sit") is None)
-    nm = lambda i: esc(players.at[i, "web_name"]) if i in players.index else f"#{i}"                  # noqa: E731
+                q = (st.session_state.get("wi_q") or "").strip().lower()
+                pool = [i for i in players.index if players.at[i, "position"] == pos and i not in ids]
+                if q:
+                    pool = [i for i in pool if q in str(players.at[i, "web_name"]).lower() or q in str(players.at[i, "full_name"]).lower()
+                            or q in str(players.at[i, "team_short"]).lower()]
+                pool.sort(key=lambda i: -gp.get(i, 0))
+                pool = pool[:10]
+                _wi_step(2, f"Who do you buy?", f"same position ({pos}) · best scorers of GW{g} first")
+                st.text_input("Search", key="wi_q", placeholder=f"🔎 Search any {pos} by name or club…", label_visibility="collapsed")
+                if pool:
+                    _wi_grid(players, pool, "in", sel, gp, "green", g, None, None, ncols=5, key="b")
+                else:
+                    st.caption("No player matches that search.")
+            else:
+                st.markdown("<div class='wp-hint'>Choose who to sell first — then you'll pick who to buy.</div>", unsafe_allow_html=True)
+            i_ = sel.get("in")
+            if o is not None and i_ is not None and o in players.index and i_ in players.index:
+                st.markdown(f"<div class='wp-prev'>{_wi_prev(players, o, 'out', 'OUT', gp)}<div class='mv-arrow'>➜</div>"
+                            f"{_wi_prev(players, i_, 'in', 'IN', gp)}</div>", unsafe_allow_html=True)
+            if g >= 2:
+                hb_now = whatif.hits_by_gw(picks, real_t, ed, int(last))
+                info_g = hb_now.get(g, {})
+                if o is not None and i_ is not None:
+                    trial = {**ed, "transfers": ed["transfers"] + [{"gw": g, "out": int(o), "in": int(i_)}]}
+                    hb_new = whatif.hits_by_gw(picks, real_t, trial, int(last))
+                    extra_cost = sum(v["cost"] for v in hb_new.values()) - sum(v["cost"] for v in hb_now.values())
+                    msg = (f"<div class='twait'>⚠️ This transfer costs <b>{extra_cost} points</b> in transfer penalties "
+                           f"(across your season) — it's already included in the numbers.</div>" if extra_cost > 0 else
+                           "<div class='tdo' style='font-size:15px'>✅ Covered by a free transfer — no penalty.</div>")
+                    st.markdown(msg, unsafe_allow_html=True)
+                st.caption(f"GW{g}: you had {info_g.get('ft', 1)} free transfer(s) and made {info_g.get('n_real', 0)} for real; "
+                           f"with your what-if transfers that's {info_g.get('n_alt', 0)}. Each one beyond the free ones costs 4 points, "
+                           "and a free transfer you use now is missing from the next weeks.")
+            wide_button("✅ Make this transfer", key="wi_do_t", on_click=_wi_add_transfer, disabled=o is None or i_ is None)
+        elif mode == modes[1]:
+            _wi_step(1, "Who wears the armband?", f"any player in your GW{g} starting XI")
+            _wi_grid(players, starters, "cap", sel, gp, "gold", g, cap_id, vice_id, ncols=5, key="c")
+            wide_button("👑 Make captain", key="wi_do_c", on_click=_wi_set_captain, disabled=sel.get("cap") is None)
+        else:
+            _wi_step(1, "Who comes off the bench?", "he starts instead")
+            _wi_grid(players, bench, "start", sel, gp, "green", g, cap_id, vice_id, ncols=4, key="d", bench=True)
+            _wi_step(2, "Who sits down?", "a starter makes way (the formation must stay legal)")
+            _wi_grid(players, starters, "sit", sel, gp, "red", g, cap_id, vice_id, ncols=5, key="e")
+            wide_button("🪑 Swap them", key="wi_do_l", on_click=_wi_add_swap, disabled=sel.get("start") is None or sel.get("sit") is None)
 
     # ---- the list of changes ------------------------------------------------------------------------------
     if whatif.has_edits(ed):
         section_head("📝", "Your changes", "tap ✕ to undo one")
-        items = [(h["gw"], f"🔁 {nm(h['out'])} ➜ <b>{nm(h['in'])}</b>", "t", k) for k, h in enumerate(ed["transfers"])]
-        items += [(gw_, f"👑 <b>{nm(c_)}</b> captain", "c", gw_) for gw_, c_ in ed["captain"].items()]
-        items += [(gw_, f"🪑 start <b>{nm(a_)}</b> for {nm(b_)}", "l", (gw_, k)) for gw_, pairs in ed["lineup"].items() for k, (a_, b_) in enumerate(pairs)]
+        items = [(h["gw"], _wi_chg_html(players, "t", h["out"], h["in"]), "t", k) for k, h in enumerate(ed["transfers"])]
+        items += [(gw_, _wi_chg_html(players, "c", c_, None), "c", gw_) for gw_, c_ in ed["captain"].items()]
+        items += [(gw_, _wi_chg_html(players, "l", a_, b_), "l", (gw_, k)) for gw_, pairs in ed["lineup"].items() for k, (a_, b_) in enumerate(pairs)]
         for gw_, txt, kind, key in sorted(items, key=lambda x: x[0]):
             r1, r2 = st.columns([10, 1])
             with r1:
-                st.markdown(f"<div class='aud-r'><span class='aud-gw'>GW{gw_}</span><span class='wi-n {'t' if kind == 't' else 'c' if kind == 'c' else 'l'}'>{txt}</span></div>",
-                            unsafe_allow_html=True)
+                st.markdown(f"<div class='aud-r'><span class='aud-gw'>GW{gw_}</span>{txt}</div>", unsafe_allow_html=True)
             with r2:
                 st.button("✕", key=f"wi_rm_{kind}_{gw_}_{key if not isinstance(key, tuple) else key[1]}", on_click=_wi_remove, args=(kind, key), help="Undo this change")
 
@@ -391,9 +523,11 @@ def _whatif(out, players, tid):
         for r in reversed(res["rows"]):
             bits = []
             for kind, a_, b_ in r["notes"]:
-                bits.append(f"<span class='wi-n t'>🔁 {nm(a_)} ➜ {nm(b_)}</span>" if kind == "transfer"
-                            else f"<span class='wi-n l'>🪑 start {nm(a_)} for {nm(b_)}</span>" if kind == "lineup"
-                            else f"<span class='wi-n c'>👑 {nm(a_)} captain</span>")
+                bits.append(_wi_chg_html(players, "t", a_, b_, inline=True) if kind == "transfer"
+                            else _wi_chg_html(players, "l", a_, b_, inline=True) if kind == "lineup"
+                            else _wi_chg_html(players, "c", a_, None, inline=True))
+            if r.get("hit"):
+                bits.append(f"<span class='wi-n h'>⚠️ {int(r['hit'])} transfer hit</span>")
             dd = int(round(r["delta"]))
             rp = hist.get(r["gw"], r["base"])
             rows += (f"<div class='aud-r'><span class='aud-gw'>GW{r['gw']}</span>"
@@ -402,16 +536,9 @@ def _whatif(out, players, tid):
                      f"<span class='aud-d {'pos' if dd > 0 else 'neg' if dd < 0 else ''}'>{dd:+d}</span></div>")
         st.markdown(f"<div class='aud'>{rows}</div>", unsafe_allow_html=True)
         if len(res["rows"]) > 1:
-            with st.container(key="chart_whatif"):
-                st.markdown("<div class='ch-t'>Points gained or lost per gameweek</div>", unsafe_allow_html=True)
-                df = pd.DataFrame({"GW": [r["gw"] for r in res["rows"]], "Change": [round(r["delta"], 1) for r in res["rows"]]})
-                spec = {"mark": {"type": "bar", "cornerRadiusEnd": 5},
-                        "encoding": {"x": {"field": "GW", "type": "ordinal", "axis": {"title": None, "labelAngle": 0}},
-                                     "y": {"field": "Change", "type": "quantitative", "axis": {"title": None}},
-                                     "color": {"condition": {"test": "datum.Change >= 0", "value": "#27ae60"}, "value": "#e74c3c"},
-                                     "tooltip": [{"field": "GW"}, {"field": "Change"}]}}
-                _chart(spec, df)
-        st.caption("Points only: prices, budget and transfer hits aren't checked, so a change that wasn't affordable at the time may still show here.")
+            _wi_chart(res, hist)
+        st.caption("Transfer penalties are included (1 free transfer a week, up to 5 banked, 4 points for each extra one; chip weeks are free). "
+                   "Prices and budget aren't checked, so a transfer that wasn't affordable at the time may still show here.")
 
 
 def _my_season(out, players, tid):
