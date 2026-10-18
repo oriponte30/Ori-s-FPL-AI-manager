@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from core import ai_manager, ai_runner, ai_store, api, history, pipeline
+from core import ai_manager, ai_runner, ai_store, api, history, league, pipeline
 from core import config as C
 from core.model import plan_scores
 from core.optimizer import best_possible_points
@@ -59,4 +59,47 @@ def entry_gameweeks(team_id: str):
     try:
         return api.fetch_entry_history(int(team_id)).get("current", [])
     except Exception:
+        return None
+
+
+# ---- season review / leagues --------------------------------------------------------------------------------------
+@st.cache_data(ttl=1800, show_spinner=False, max_entries=100)
+def season_data(team_id: str, last_finished: int):
+    """History, transfers and every finished gameweek's picks for a real FPL team. Returns None if unreadable."""
+    from concurrent.futures import ThreadPoolExecutor
+    try:
+        tid = int(team_id)
+        hist = api.fetch_entry_history(tid)
+        transfers = api.fetch_entry_transfers(tid)
+    except Exception:                                       # noqa: BLE001
+        return None
+
+    def one(gw):
+        try:
+            return gw, api.fetch_entry_picks(tid, gw)
+        except Exception:                                   # noqa: BLE001
+            return gw, None
+
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        picks = {gw: p for gw, p in ex.map(one, range(1, last_finished + 1)) if p}
+    return {"history": hist, "transfers": transfers, "picks": picks}
+
+
+def live_points(finished: tuple):
+    return pipeline.live_points(list(finished))
+
+
+@st.cache_data(ttl=1800, show_spinner=False, max_entries=100)
+def my_leagues(team_id: str):
+    try:
+        return league.my_leagues(api.fetch_entry(int(team_id)))
+    except Exception:                                       # noqa: BLE001
+        return None
+
+
+@st.cache_data(ttl=600, show_spinner=False, max_entries=40)
+def league_data(league_id: int, team_id: str, gw: int):
+    try:
+        return league.fetch_league(int(league_id), int(team_id), int(gw))
+    except Exception:                                       # noqa: BLE001
         return None
