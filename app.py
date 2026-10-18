@@ -98,7 +98,8 @@ def main():
     if not auth_gate():                              # shows the login/signup screen until someone is signed in
         return
     recovery_notice()                                # one-time recovery code, right after sign-up
-    phone_nudge()                                    # one line asking accounts without a phone number to add one
+    if not ss.observe:
+        phone_nudge()                                # one line asking accounts without a phone number to add one
 
     try:
         with st.spinner("Loading Premier League data…"):
@@ -116,6 +117,16 @@ def main():
         ss.flash = None
         st.toast(msg, icon=icon)
 
+    if ss.observe:                                  # looking at someone else's squad: view-only, no tabs, no sidebar
+        for k in ("league_pick", "league_manual", "season_tab", "league_cache"):
+            if k in ss:
+                ss[k] = ss[k]                       # keep the widgets' values so "Return" lands where you left
+        if ss.selected is not None and ss.selected in players.index:
+            pages.profile_page(ss.selected, out, players)
+        else:
+            extra_pages.observer_page(out, players)
+        return
+
     sidebar(out, players)
     out = data.get_model()                          # the model may have been rebuilt by the sidebar settings
     players = out.df
@@ -130,6 +141,11 @@ def main():
     if sq is not None:
         header(out.next_gw, deadline_text(out), sq, players, sq.hit_cost(ss.ft_input), ss.ft_input)
 
+    if ss.selected is not None:
+        keep = ("season_tab", "league_pick", "league_manual") + (("page",) if ss.profile_ro else ())
+        for k in keep:
+            if k in ss:
+                ss[k] = ss[k]                       # a profile hides the page; keep its choices for the way back
     # ---- overlays: player profile, transfer market --------------------------------------------------------
     if ss.selected is not None and ss.selected in players.index:
         pages.profile_page(ss.selected, out, players)
