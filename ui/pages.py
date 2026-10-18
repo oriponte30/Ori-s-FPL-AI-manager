@@ -15,7 +15,7 @@ from core.model import plan_scores
 from core.squad import Squad
 
 from . import actions, data, extra_pages
-from .components import (breakdown_html, draw_squad, esc, face_html, show_table, insight_notes, market_card, rating_card, state_icon,
+from .components import (move_row_html, breakdown_html, draw_squad, esc, face_html, show_table, insight_notes, market_card, rating_card, state_icon,
                          wide_button)
 
 POS_NAMES = {"GKP": "🧤 Goalkeepers", "DEF": "🛡️ Defenders", "MID": "🪄 Midfielders", "FWD": "⚔️ Forwards"}
@@ -132,17 +132,68 @@ def moves_text(sq, players, next_gw) -> list:
     return steps
 
 
+def moves_html(sq, players, next_gw) -> str:
+    """The checklist as a numbered timeline: transfers (out -> in), chip, captain, starting XI by line, bench."""
+    from html import escape as esc
+    nm = lambda i: esc(str(players.at[i, "web_name"]))          # noqa: E731
+    steps, chips = [], []
+    outs = [i for i in sq.baseline_ids if i not in sq.ids]
+    ins = [i for i in sq.ids if i not in sq.baseline_ids]
+    hit = sq.hit_cost()
+    if outs and len(outs) == len(ins):
+        rows = "".join(move_row_html(players, o, n) for o, n in decision.pair_transfers(players, outs, ins, bank=None, selling=None))
+        pill = f"<span class='mv-pill bad'>−{hit} pt hit</span>" if hit else "<span class='mv-pill ok'>no hit</span>"
+        chips.append(f"<span class='mv-chip'>🔁 {len(outs)} transfer{'s' if len(outs) != 1 else ''}</span>")
+        chips.append(f"<span class='mv-chip {'bad' if hit else 'ok'}'>{'−%d pt hit' % hit if hit else 'no hit'}</span>")
+        steps.append(("Make your transfers", f"{len(outs)} with {sq.free_left} free", rows, pill))
+    else:
+        chips.append("<span class='mv-chip'>🔁 no transfers</span>")
+    if sq.active_chip:
+        chips.append(f"<span class='mv-chip gold'>⚡ {esc(C.CHIP_NAMES[sq.active_chip])}</span>")
+        steps.append((f"Play your {esc(C.CHIP_NAMES[sq.active_chip])}", "choose it on the Transfers page before confirming", "", ""))
+    cap = next((i for i, v in sq.info.items() if v["is_cap"]), None)
+    vice = next((i for i, v in sq.info.items() if v["is_vice"]), None)
+    if cap is not None:
+        chips.append(f"<span class='mv-chip'>👑 {nm(cap)}</span>")
+        body = (f"<div class='mv-caps'><div class='mv-capcard'>{face_html(players.loc[cap])}<div><span class='mv-cap'>C</span>"
+                f"<b>{nm(cap)}</b><i>captain · {esc(players.at[cap, 'team_short'])}</i></div></div>")
+        if vice is not None:
+            body += (f"<div class='mv-capcard vc'>{face_html(players.loc[vice])}<div><span class='mv-cap vc'>V</span>"
+                     f"<b>{nm(vice)}</b><i>vice-captain · {esc(players.at[vice, 'team_short'])}</i></div></div>")
+        steps.append(("Set your captain", "double points for C; V steps in if C doesn't play", body + "</div>", ""))
+    xi = sorted((v["order"], i) for i, v in sq.info.items())
+    starters, bench = [i for o, i in xi if o <= 11], [i for o, i in xi if o > 11]
+    lines = ""
+    for pos, lab in (("GKP", "GK"), ("DEF", "DEF"), ("MID", "MID"), ("FWD", "FWD")):
+        ps = [i for i in starters if players.at[i, "position"] == pos]
+        if ps:
+            lines += (f"<div class='mv-line'><span class='mv-pos {pos}'>{lab}</span>"
+                      + "".join(f"<span class='mv-p'>{nm(i)}</span>" for i in ps) + "</div>")
+    steps.append(("Pick your starting XI", f"{len(starters)} players", lines, ""))
+    bn = "".join(f"<span class='mv-p-b'><em>{k}</em>{nm(i)}<small>{esc(players.at[i, 'position'])}</small></span>" for k, i in enumerate(bench, 1))
+    steps.append(("Order your bench", "first sub is the one who comes on first", f"<div class='mv-pl'>{bn}</div>", ""))
+    out = ["<div class='mv'><div class='mv-top'>" + "".join(chips) + "</div><div class='mv-steps'>"]
+    for n, (title, sub, body, pill) in enumerate(steps, 1):
+        out.append(f"<div class='mv-step'><div class='mv-num'>{n}</div><div class='mv-card'><div class='mv-h'>{title}"
+                   f"<span class='mv-sub'>{sub}</span>{pill}</div>{body}</div></div>")
+    out.append("</div></div>")
+    return "".join(out)
+
+
 def _moves_checklist(sq, players, out):
     with st.expander("📝 Moves checklist — apply this on the official FPL site"):
         st.caption("This app only reads your team; it can't change it. Make these changes on the FPL site before the deadline.")
-        steps = moves_text(sq, players, out.next_gw)
-        for n, t in enumerate(steps, 1):
-            st.markdown(f"{n}. {t}")
-        st.code("\n".join(f"{n}. {t}" for n, t in enumerate(steps, 1)), language=None)
-        try:
-            st.link_button("Open the FPL transfers page ↗", "https://fantasy.premierleague.com/transfers")
-        except AttributeError:
-            st.markdown("[Open the FPL transfers page ↗](https://fantasy.premierleague.com/transfers)")
+        st.markdown(moves_html(sq, players, out.next_gw), unsafe_allow_html=True)
+        c1, c2 = st.columns([1, 1])
+        with c1:
+            try:
+                st.link_button("Open the FPL transfers page ↗", "https://fantasy.premierleague.com/transfers", use_container_width=True)
+            except AttributeError:
+                st.markdown("[Open the FPL transfers page ↗](https://fantasy.premierleague.com/transfers)")
+        with c2:
+            with st.popover("📋 Copy as text", use_container_width=True):
+                steps = moves_text(sq, players, out.next_gw)
+                st.code("\n".join(f"{n}. {t}" for n, t in enumerate(steps, 1)), language=None)
 
 
 # =============================================================================================================
