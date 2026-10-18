@@ -98,3 +98,8 @@ def load_model(half_life: float = C.DEFAULT_HALF_LIFE, hist_files=None, live_fet
     out.stale = stale
     out.built_at = time.time()
     return out
+
+
+def live_points(finished, fetcher=None) -> pd.DataFrame:
+    """Every player's points and minutes for each finished gameweek (cached): columns id, gw, total_points, minutes, ..."""
+    return _live_frames(list(finished), fetcher)
