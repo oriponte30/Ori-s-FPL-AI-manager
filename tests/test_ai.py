@@ -333,4 +333,5 @@ def test_page_shows_standings_and_squad():
     assert any("Standings" in m.value for m in t.markdown)
     assert any("class='pcard" in m.value or 'class="pcard' in m.value for m in t.markdown)   # drawn on a pitch
     assert sum(1 for b in t.button if "cbtn_ai_" in (b.key or "")) == 15          # every AI player opens his profile
+    assert any("report card" in e.label for e in t.expander)                       # how accurate was the model?
     ai_store.clear_all()
