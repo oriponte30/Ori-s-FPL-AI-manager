@@ -1,4 +1,4 @@
-"""Small per-account stores kept next to the accounts: the saved multi-week transfer plan, the linked Telegram chat,
+"""Small per-account stores kept next to the accounts: the saved multi-week transfer plan, where alerts are sent,
 and a log of which alerts were already sent."""
 from __future__ import annotations
 
@@ -44,28 +44,26 @@ def clear_plan(user_id: int) -> None:
         conn.cursor().execute(f"DELETE FROM user_plans WHERE user_id = {ph}", (int(user_id),))
 
 
-# ---- Telegram link -----------------------------------------------------------------------------------------------
-def set_telegram(user_id: int, chat_id: str | None) -> None:
+# ---- where deadline alerts go: an email address or a phone number (WhatsApp) ---------------------------------------
+def set_alert_to(user_id: int, dest: str | None) -> None:
     with auth._connect() as (conn, ph):
-        conn.cursor().execute(f"UPDATE users SET telegram_chat = {ph} WHERE id = {ph}",
-                              (str(chat_id) if chat_id else None, int(user_id)))
+        conn.cursor().execute(f"UPDATE users SET alert_to = {ph} WHERE id = {ph}", (dest or None, int(user_id)))
 
 
-def get_telegram(user_id: int) -> str | None:
+def get_alert_to(user_id: int) -> str | None:
     with auth._connect() as (conn, ph):
         cur = conn.cursor()
-        cur.execute(f"SELECT telegram_chat FROM users WHERE id = {ph}", (int(user_id),))
+        cur.execute(f"SELECT alert_to FROM users WHERE id = {ph}", (int(user_id),))
         row = cur.fetchone()
     return row[0] if row and row[0] else None
 
 
-def telegram_users() -> list:
-    """[{'id', 'email', 'team_id', 'chat'}] for every account that linked Telegram and has a team."""
+def alert_users() -> list:
+    """[{'id', 'email', 'team_id', 'to'}] for every account that switched alerts on and has a team."""
     with auth._connect() as (conn, _):
         cur = conn.cursor()
-        cur.execute("SELECT id, email, team_id, telegram_chat FROM users "
-                    "WHERE telegram_chat IS NOT NULL AND team_id IS NOT NULL")
-        return [{"id": r[0], "email": r[1], "team_id": r[2], "chat": r[3]} for r in cur.fetchall()]
+        cur.execute("SELECT id, email, team_id, alert_to FROM users WHERE alert_to IS NOT NULL AND team_id IS NOT NULL")
+        return [{"id": r[0], "email": r[1], "team_id": r[2], "to": r[3]} for r in cur.fetchall()]
 
 
 # ---- alert log ---------------------------------------------------------------------------------------------------

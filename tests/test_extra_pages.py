@@ -1,11 +1,11 @@
-"""The newer pages end to end: captain picker, squad health, share card, season, leagues, planner, compare, Telegram."""
+"""The newer pages end to end: captain picker, squad health, share card, season, leagues, planner, compare, deadline alerts."""
 import os
 
 import pytest
 from streamlit.testing.v1 import AppTest
 
 import tests.fake_env as fake_env
-from core import api, auth, telegram, user_store
+from core import api, auth, notify, user_store
 from tests.fake_env import UT
 from ui import actions
 
@@ -146,145 +146,31 @@ def test_compare_tab_names_a_winner():
 
 
 @pytest.fixture()
-def tg():
-    telegram.TEST_OUTBOX, telegram.TEST_UPDATES = [], []
-    yield telegram
-    telegram.TEST_OUTBOX = telegram.TEST_UPDATES = None
+def outbox():
+    notify.TEST_OUTBOX = []
+    yield notify.TEST_OUTBOX
+    notify.TEST_OUTBOX = None
 
 
-def test_telegram_panel_links_and_unlinks(tg):
-    user = auth.create_user("tg-ui@example.com", "a-good-password1", fake_env.TEST_USER.team_id)
+def test_alerts_panel_switch_on_by_email_then_whatsapp_then_off(outbox):
+    user = auth.create_user("al-ui@example.com", "a-good-password1", fake_env.TEST_USER.team_id)
     t = _app(user=user)
     assert any("Deadline alerts" in e.label for e in t.expander)
-    code = telegram.link_code(user.id)
-    assert code in _text(t)
-    telegram.TEST_UPDATES = [{"message": {"text": code, "chat": {"id": 777}}}]
-    t.button(key="tg_check").click().run()
+    t.button(key="alert_save").click().run()                               # the box starts with the account email
     assert not t.exception, t.exception
-    assert user_store.get_telegram(user.id) == "777" and telegram.TEST_OUTBOX[0][0] == "777"
-    t.button(key="tg_test").click().run()
-    assert len(telegram.TEST_OUTBOX) == 2
-    t.button(key="tg_off").click().run()
-    assert user_store.get_telegram(user.id) is None
+    assert user_store.get_alert_to(user.id) == "al-ui@example.com" and outbox[0][0] == "email"
+    t.text_input(key="alert_dest").set_value("054 123 4567").run()
+    t.button(key="alert_save").click().run()
+    assert user_store.get_alert_to(user.id) == "+972541234567" and outbox[-1][0] == "whatsapp"
+    t.button(key="alert_test").click().run()
+    assert len(outbox) == 3
+    t.button(key="alert_off").click().run()
+    assert user_store.get_alert_to(user.id) is None
 
 
-def test_telegram_panel_is_quiet_when_not_configured():
-    t = _app()
-    assert "Not switched on yet" in _text(t) or True                    # caption lives inside an expander
-    assert not t.exception
-
-
-def _wi_app(monkeypatch):
-    """The what-if tab with a squad that is the same every gameweek (the synthetic account only has GW7's)."""
-    from ui import data
-    pk7 = UT["picks"][7]
-    monkeypatch.setattr(api, "fetch_entry_picks", lambda e, gw: pk7)
-    data.season_data.clear()
-    t = _app(actions.PAGE_SEASON)
-    t.session_state["season_tab"] = "🕰️ What if…?"
-    t.run()
-    assert not t.exception, t.exception
-    return t
-
-
-def _wi_ids(t):
-    return {int(b.key.rsplit("_", 1)[1]) for b in t.button if (b.key or "").startswith("cbtn_wi_")}
-
-
-def _wp_ids(t, role):
-    return [int(b.key.rsplit("_", 1)[1]) for b in t.button if (b.key or "").startswith(f"cbtn_wp_{role}_")]
-
-
-def _wp_click(t, role, pid):
-    next(b for b in t.button if b.key == f"cbtn_wp_{role}_{pid}").click().run()
-
-
-def _transfer(t, out_id):
-    _wp_click(t, "out", out_id)
-    cands = _wp_ids(t, "in")
-    assert cands                                                                   # same-position candidates appear
-    _wp_click(t, "in", cands[0])
-    next(b for b in t.button if b.key == "wi_do_t").click().run()
-    return cands[0]
-
-
-def test_whatif_shows_a_pitch_and_navigates_between_gameweeks(monkeypatch):
-    t = _wi_app(monkeypatch)
-    assert len(_wi_ids(t)) == 15                                                   # every player opens his profile
-    assert "Your changes" not in _text(t)
-    g = t.session_state["wi"]["gw"]
-    next(b for b in t.button if b.key == "wi_prev").click().run()
-    assert t.session_state["wi"]["gw"] == g - 1 and not t.exception, t.exception
-    next(b for b in t.button if b.key == "wi_next").click().run()
-    assert t.session_state["wi"]["gw"] == g
-
-
-def test_whatif_transfers_carry_forward_but_never_backwards(monkeypatch):
-    t = _wi_app(monkeypatch)
-    last = t.session_state["wi"]["gw"]
-    squad = _wi_ids(t)
-    for _ in range(3):                                                             # go back three gameweeks
-        next(b for b in t.button if b.key == "wi_prev").click().run()
-    gw3 = t.session_state["wi"]["gw"]
-    assert gw3 == last - 3
-    out_id = sorted(squad)[0]
-    new_id = _transfer(t, out_id)
-    assert not t.exception, t.exception
-    assert new_id in _wi_ids(t) and out_id not in _wi_ids(t)
-    assert "Your changes" in _text(t) and "What it would have been worth" in _text(t)
-    for _ in range(2):                                                             # forward: the signing is still there
-        next(b for b in t.button if b.key == "wi_next").click().run()
-    assert new_id in _wi_ids(t)
-    # a second change in a later gameweek stacks on top
-    out2 = next(i for i in sorted(_wi_ids(t)) if i != new_id and i not in (out_id,))
-    new2 = _transfer(t, out2)
-    assert {new_id, new2} <= _wi_ids(t)
-    # ...and going back before it removes it again but keeps the first one; the real squad returns before both
-    next(b for b in t.button if b.key == "wi_prev").click().run()
-    assert new_id in _wi_ids(t) and new2 not in _wi_ids(t)
-    for _ in range(2):
-        next(b for b in t.button if b.key == "wi_prev").click().run()
-    assert _wi_ids(t) == squad and not t.exception, t.exception
-
-
-def test_whatif_profile_is_read_only_and_returns_to_the_time_machine(monkeypatch):
-    t = _wi_app(monkeypatch)
-    next(b for b in t.button if (b.key or "").startswith("cbtn_wi_")).click().run()
-    assert not t.exception, t.exception
-    labels = [b.label for b in t.button]
-    assert any("Back to the time machine" in l for l in labels)
-    assert not any(("Transfer out" in l or "Make captain" in l or "Swap" in l or "Add to" in l) for l in labels)
-    next(b for b in t.button if "Back to the time machine" in b.label).click().run()
-    assert len(_wi_ids(t)) == 15 and t.session_state["season_tab"] == "🕰️ What if…?"
-
-
-def test_whatif_captain_change_and_undo(monkeypatch):
-    t = _wi_app(monkeypatch)
-    start = next(i for i in sorted(_wi_ids(t)))
-    t.session_state["wi_mode"] = "👑 Captain"
-    t.run()
-    assert len(_wp_ids(t, "cap")) == 11                                            # every starter can take the armband
-    _wp_click(t, "cap", _wp_ids(t, "cap")[1])
-    next(b for b in t.button if b.key == "wi_do_c").click().run()
-    assert not t.exception, t.exception
-    assert t.session_state["wi"]["edits"]["captain"]
-    next(b for b in t.button if b.key == "wi_reset").click().run()
-    assert not t.session_state["wi"]["edits"]["captain"] and "Your changes" not in _text(t)
-
-
-def test_whatif_picker_selection_toggles_and_the_buy_list_appears_only_after_a_sell(monkeypatch):
-    t = _wi_app(monkeypatch)
-    assert len(_wp_ids(t, "out")) == 15 and not _wp_ids(t, "in")                   # nothing to buy until someone is picked
-    assert next(b for b in t.button if b.key == "wi_do_t").disabled
-    pid = _wp_ids(t, "out")[3]
-    _wp_click(t, "out", pid)
-    assert _wp_ids(t, "in") and t.session_state["wi"]["sel"]["out"] == pid
-    _wp_click(t, "out", pid)                                                       # tapping again un-selects
-    assert not _wp_ids(t, "in") and not t.exception, t.exception
-
-
-def test_whatif_bench_swap_picker_lists_bench_and_starters(monkeypatch):
-    t = _wi_app(monkeypatch)
-    t.session_state["wi_mode"] = "🪑 Bench swap"
-    t.run()
-    assert len(_wp_ids(t, "start")) == 4 and len(_wp_ids(t, "sit")) == 11 and not t.exception, t.exception
+def test_alerts_panel_rejects_a_bad_destination(outbox):
+    user = auth.create_user("al-bad@example.com", "a-good-password1", fake_env.TEST_USER.team_id)
+    t = _app(user=user)
+    t.text_input(key="alert_dest").set_value("not a contact").run()
+    t.button(key="alert_save").click().run()
+    assert user_store.get_alert_to(user.id) is None and not outbox

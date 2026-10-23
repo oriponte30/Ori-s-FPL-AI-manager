@@ -1,4 +1,4 @@
-"""The deadline alert: what to do this week, in a few lines (framework-free)."""
+"""The deadline alert: what to do this week, in a few lines (framework-free). `send(destination, text)` delivers to an email address or a phone number (WhatsApp).."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -100,6 +100,12 @@ def format_message(out, an: dict, hours: float, url: str = "") -> str:
     return "\n".join(lines)
 
 
+WELCOME = ("✅ Deadline alerts are on for Ori's AI FPL manager.\n\n"
+           "About 24 hours and again 3 hours before each gameweek deadline you'll get a short message with: whether to make "
+           "transfers or roll your free one, who to captain, and any injury news for your squad.\n\n"
+           "To stop them, open the app, Account, Deadline alerts, Switch off.")
+
+
 def run(out, users: list, send, loader=None, now: datetime | None = None, url: str = "", store=None) -> list:
     """Send each linked user the alert that is due (once per gameweek and kind). Returns log lines."""
     from . import user_store
@@ -116,7 +122,7 @@ def run(out, users: list, send, loader=None, now: datetime | None = None, url: s
         try:
             data = loader(u["team_id"])
             msg = format_message(out, analyze(out, data), h, url)
-            send(u["chat"], msg)
+            send(u["to"], msg)
             store.mark_alert(u["id"], out.next_gw, kind)
             log.append(f"sent {kind} alert to user {u['id']}")
         except Exception as e:                                                            # noqa: BLE001

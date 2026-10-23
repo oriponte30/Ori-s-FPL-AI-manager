@@ -1,12 +1,12 @@
 """The newer panels and pages: captain picker, squad health, share card, season review, mini-leagues, multi-week planner,
-player compare, AI report card and the Telegram alerts panel."""
+player compare, AI report card and the deadline-alerts panel."""
 from __future__ import annotations
 
 import pandas as pd
 import streamlit as st
 
 from core import config as C
-from core import insights, league, multiplan, sharecard, telegram, user_store, whatif
+from core import insights, league, multiplan, notify, sharecard, user_store, whatif
 from core.lineup import lineup_points
 
 from . import actions, data
@@ -918,30 +918,32 @@ def planner_page(out, players):
 
 
 # =============================================================================================================
-# Account panel: Telegram alerts
+# Account panel: deadline alerts by email or WhatsApp
 # =============================================================================================================
-def telegram_panel():
+def alerts_panel():
     ss = st.session_state
-    with st.expander("🔔 Deadline alerts (Telegram)"):
-        if not telegram.configured():
-            st.caption("Not switched on yet — the site owner needs to add a Telegram bot to the site settings.")
+    with st.expander("🔔 Deadline alerts (email or WhatsApp)"):
+        if not notify.alert_channels():
+            st.caption("Not switched on yet. The site owner needs to add email (SMTP) or WhatsApp (Twilio) settings to the site.")
             return
         try:
-            chat = user_store.get_telegram(ss.user.id)
+            dest = user_store.get_alert_to(ss.user.id)
         except Exception:                                    # noqa: BLE001
             st.caption("Alerts are unavailable right now.")
             return
-        if chat:
-            st.success("Linked ✅ — you'll get a summary about 24 hours and 3 hours before each deadline.")
-            c1, c2 = st.columns(2)
-            with c1:
-                wide_button("Send a test", on_click=actions.telegram_test, key="tg_test")
-            with c2:
-                wide_button("Switch off", on_click=actions.telegram_unlink, key="tg_off")
-        else:
-            bot = telegram.bot_name()
-            st.markdown(f"1. Open Telegram and message **@{bot or 'the bot'}**\n"
-                        f"2. Send it this code: `{telegram.link_code(ss.user.id)}`\n3. Come back and press **Check**.")
-            wide_button("Check", on_click=actions.telegram_check, key="tg_check", type="primary")
-        if ss.tg_error:
-            st.error(ss.tg_error)
+        if dest:
+            how = "by email" if "@" in dest else "on WhatsApp"
+            st.success(f"On ✅. A summary goes {how} to **{dest}** about 24 hours and 3 hours before each deadline: transfers, captain and injury news.")
+        st.text_input("Send alerts to", key="alert_dest", value=dest or ss.user.email, placeholder="you@example.com or +972 54 123 4567",
+                      help="An email address, or a phone number to get them on WhatsApp.")
+        if "@" not in (ss.get("alert_dest") or "@") and "whatsapp" in notify.alert_channels():
+            st.caption("WhatsApp: the number must first join the site's WhatsApp sender (the owner shares the one-time join message).")
+        c1, c2, c3 = st.columns(3)
+        with c1:
+            wide_button("Save" if dest else "Switch on", on_click=actions.alerts_save, key="alert_save", type="primary")
+        with c2:
+            wide_button("Send a test", on_click=actions.alerts_test, key="alert_test", disabled=not dest)
+        with c3:
+            wide_button("Switch off", on_click=actions.alerts_off, key="alert_off", disabled=not dest)
+        if ss.alert_error:
+            st.error(ss.alert_error)

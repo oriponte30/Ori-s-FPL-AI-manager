@@ -251,7 +251,7 @@ def account_panel():
             wide_button("🚪 Log out", on_click=actions.log_out)
         if ss.auth_error and ss.auth_error[0] == "account":
             st.error(ss.auth_error[1])
-    extra_pages.telegram_panel()
+    extra_pages.alerts_panel()
     with st.expander("🔐 Password & recovery", expanded=False):
         with st.form("change_password_form", clear_on_submit=True):
             cur = st.text_input("Current password", type="password", key="cp_current")

@@ -156,14 +156,23 @@ with it over the same gameweeks (page "🏆 Beat the AI").
 - **Beat the AI**: a "How accurate is the model?" report card.
 - **🌙 Dark mode** toggle at the top of the sidebar.
 
-### Telegram deadline alerts (free)
+### Deadline alerts by email or WhatsApp
 
-1. In Telegram, message **@BotFather**, send `/newbot`, and copy the bot token and the bot's username.
-2. Streamlit secrets: add `TELEGRAM_BOT_TOKEN = "..."` and `TELEGRAM_BOT_NAME = "your_bot_username"`.
-3. GitHub repo, Settings, Secrets and variables, Actions: add `TELEGRAM_BOT_TOKEN` (same token) next to the existing `DATABASE_URL`.
-4. In the app's sidebar open "Deadline alerts", send the shown code to your bot, press "Check".
+Each user switches them on in **Account, Deadline alerts**: one box, where they type an email address (it starts as their account
+email) or a phone number (the alerts then arrive on WhatsApp). They get a welcome message with what to expect, a "send a test"
+button, and a switch-off button. About 24 hours and 3 hours before each deadline they get a short message: transfers or roll,
+captain, injury news.
 
-`.github/workflows/alerts.yml` runs hourly and sends one message ~24h and one ~3h before each deadline (once per user per gameweek).
+Setup (the sender settings are the same secrets the sign-in codes use, see the last section):
+
+1. **Email**: add `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` (Gmail: use an "App password").
+2. **WhatsApp** (optional): a Twilio account with `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_WHATSAPP_FROM`
+   (`+14155238886` is Twilio's free sandbox number). With the sandbox, every phone first sends the sandbox's "join <words>" message
+   to that number once. A production sender needs Meta's approval of the message template.
+3. Put the same values (and `DATABASE_URL`, optionally `APP_URL`) in GitHub, Settings, Secrets and variables, Actions.
+
+`.github/workflows/alerts.yml` runs hourly and sends once per user, per kind, per gameweek. A channel that isn't configured is
+simply skipped, so email-only works fine.
 
 ## Deploying
 Streamlit Community Cloud / any host: push this folder, set the main file to `app.py`. The FPL API is public; the model is

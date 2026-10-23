@@ -115,7 +115,7 @@ def init_db() -> None:
 
 # Columns added after the first release. `CREATE TABLE IF NOT EXISTS` never alters an existing table, so a database
 # created by an older version (e.g. the live Postgres one) is upgraded here, once, the first time it is opened.
-_LATER_COLUMNS = ("recovery_hash", "recovery_salt", "phone", "telegram_chat")
+_LATER_COLUMNS = ("recovery_hash", "recovery_salt", "phone", "telegram_chat", "alert_to")
 
 
 def _add_missing_columns(conn) -> None:

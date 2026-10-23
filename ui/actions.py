@@ -24,7 +24,7 @@ DEFAULTS = dict(
     horizon=C.DEFAULT_HORIZON, half_life=C.DEFAULT_HALF_LIFE, min_value=96.0, db_limit=24, run_counter=0,
     gate_enabled=True, gate_horizon=C.GATE_HORIZON, gate_min_gain=C.GATE_MIN_GAIN, gate_flex=C.GATE_FLEX_BASE,
     user=None, auth_error=None, pending_cookie=None, session_token=None, is_draft=False, recovery_notice=None, reset_result=None,
-    otp_pending=None, phone_nudge_hidden=False, plan_loaded=False, plan_snapshot=None, dark=False, tg_error=None, observe=None, profile_ro=None, wi=None,
+    otp_pending=None, phone_nudge_hidden=False, plan_loaded=False, plan_snapshot=None, dark=False, alert_error=None, observe=None, profile_ro=None, wi=None,
 )
 
 
@@ -538,40 +538,40 @@ def auto_lineup():
         flash("Best XI and captain picked.", "✨")
 
 
-# ---- Telegram alerts ----------------------------------------------------------------------------------------------
-def telegram_check():
-    """'I sent the code': look for it in the bot's messages and link that chat."""
-    from core import telegram, user_store
+# ---- deadline alerts (email or WhatsApp) -------------------------------------------------------------------------
+def alerts_save():
+    """Switch alerts on (or change where they go): one box, an email address or a phone number."""
+    from core import alerts, notify, user_store
     ss = st.session_state
     try:
-        chat = telegram.find_chat_for_code(telegram.link_code(ss.user.id))
-        if not chat:
-            ss.tg_error = "I haven't seen your code yet. Send it to the bot in Telegram, wait a few seconds, and press Check again."
-            return
-        user_store.set_telegram(ss.user.id, chat)
-        telegram.send(chat, "✅ Linked! You'll get a short summary before each gameweek deadline.")
-    except telegram.TelegramError as e:
-        ss.tg_error = str(e)
+        kind, dest = notify.parse_destination(ss.get("alert_dest", ""))
+        if not notify.channel_ready(dest):
+            raise notify.NotifyError("Email sending isn't set up on this site yet." if kind == "email"
+                                     else "WhatsApp isn't set up on this site yet.")
+        notify.deliver(dest, alerts.WELCOME, subject="Deadline alerts are on")
+        user_store.set_alert_to(ss.user.id, dest)
+    except notify.NotifyError as e:
+        ss.alert_error = str(e)
         return
-    ss.tg_error = None
-    flash("Telegram linked.", "🔔")
+    ss.alert_error = None
+    flash("Alerts switched on." if kind == "email" else "Alerts switched on (WhatsApp).", "🔔")
 
 
-def telegram_unlink():
+def alerts_off():
     from core import user_store
-    user_store.set_telegram(st.session_state.user.id, None)
-    st.session_state.tg_error = None
-    flash("Telegram alerts switched off.", "🔕")
+    user_store.set_alert_to(st.session_state.user.id, None)
+    st.session_state.alert_error = None
+    flash("Deadline alerts switched off.", "🔕")
 
 
-def telegram_test():
-    from core import telegram, user_store
+def alerts_test():
+    from core import notify, user_store
     ss = st.session_state
-    chat = user_store.get_telegram(ss.user.id)
+    dest = user_store.get_alert_to(ss.user.id)
     try:
-        telegram.send(chat, "🔔 Test message from Ori's AI FPL manager. Alerts are working.")
-    except telegram.TelegramError as e:
-        ss.tg_error = str(e)
+        notify.deliver(dest, "🔔 Test message from Ori's AI FPL manager. Alerts are working.", subject="Test: FPL alerts")
+    except notify.NotifyError as e:
+        ss.alert_error = str(e)
         return
-    ss.tg_error = None
+    ss.alert_error = None
     flash("Test message sent.", "🔔")
