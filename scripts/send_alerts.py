@@ -14,11 +14,11 @@ from core import alerts, notify, pipeline, user_store  # noqa: E402
 
 def main() -> int:
     if not os.environ.get("DATABASE_URL"):
-        print("DATABASE_URL is not set: set the secret (the same Postgres database the app uses).")
-        return 1
+        print("DATABASE_URL is not set: skipping. Add the secret (the same Postgres database the app uses) to turn alerts on.")
+        return 0                                         # not an error: a failing hourly job would email its owner every hour
     if not notify.alert_channels():
-        print("No email (SMTP_*) or WhatsApp (TWILIO_*) settings found: nothing to send with.")
-        return 1
+        print("No email (SMTP_*) or WhatsApp (TWILIO_*) settings found: skipping, nothing to send with.")
+        return 0
     users = [u for u in user_store.alert_users() if notify.channel_ready(u["to"])]
     if not users:
         print("no users have alerts switched on (or their channel isn't set up)")
