@@ -1,14 +1,21 @@
-"""🏆 Beat the AI: a rules-faithful virtual manager vs. the real FPL teams of everyone with an account."""
+"""🏆 Beat the AI: a rules-faithful virtual manager vs. the real FPL teams of everyone with an account.
+
+The page shows, top to bottom: the AI's squad for the gameweek being played right now with every player's live points, its
+points this gameweek and across the season, the comparison with real managers (from the AI's first gameweek only), the squad
+it has picked for the next gameweek, and the past gameweeks."""
 from __future__ import annotations
+
+import time
+from datetime import datetime, timezone
 
 import pandas as pd
 import streamlit as st
 
-from core import ai_manager, auth, team
+from core import ai_live, ai_manager, auth, team
 from core import config as C
 
 from . import data, extra_pages
-from .components import draw_readonly_squad, show_table
+from .components import draw_readonly_squad, section_head, show_table, stat_tiles
 
 POS_ORDER = {"GKP": 0, "DEF": 1, "MID": 2, "FWD": 3}
 
@@ -35,83 +42,155 @@ def _squad_table(players, rec) -> pd.DataFrame:
     return df.drop(columns="_o").reset_index(drop=True)
 
 
-def _human_totals(results: dict, users, me_id):
-    gws = sorted(results)
-    rows, series = [], {}
+# ---- which gameweek is being played ------------------------------------------------------------------------------------
+def current_gw(out, weeks: dict, now: datetime | None = None):
+    """The latest gameweek the AI has a squad for whose deadline has passed (in progress, or finished but not yet in the
+    stored results), or None when the AI hasn't had a deadline yet."""
+    now = now or datetime.now(timezone.utc)
+    started = []
+    for g in weeks:
+        row = out.events.loc[out.events["id"] == g, "deadline"]
+        if not row.empty and str(row.iloc[0]) != "NaT" and row.iloc[0].to_pydatetime() <= now:
+            started.append(g)
+    return max(started) if started else None
+
+
+# ---- the comparison with real managers --------------------------------------------------------------------------------
+def _comparison(start_gw: int, done_gws: list, live_gw, ai_done: list, ai_live, users, me_id):
+    """Rows and cumulative series for the AI and every linked manager, counting only gameweeks from the AI's first one."""
+    rows = [{"Manager": "🤖 The AI", "_tot": sum(ai_done) + (ai_live or 0), "_live": ai_live,
+             "_best": max(ai_done + ([ai_live] if ai_live is not None else []) or [0]), "_me": False}]
+    series = {"The AI": list(ai_done) + ([ai_live] if ai_live is not None else [])}
+    gws = list(done_gws) + ([live_gw] if live_gw is not None else [])
     for uid, email, tid in users:
         hist = data.entry_gameweeks(tid)
         if hist is None:
             continue
-        by = {int(h["event"]): int(h.get("points", 0)) - int(h.get("event_transfers_cost", 0) or 0) for h in hist}
-        if not all(g in by for g in gws):
+        by = {int(h["event"]): int(h.get("points", 0)) - int(h.get("event_transfers_cost", 0) or 0)
+              for h in hist if int(h["event"]) >= start_gw}
+        if not all(g in by for g in done_gws):
             continue                                        # joined late / missing weeks: not comparable
-        pts = [by[g] for g in gws]
+        pts = [by[g] for g in done_gws]
+        live = by.get(live_gw) if live_gw is not None else None
+        if live is not None:
+            pts = pts + [live]
         name = auth.display_name(email) + (" (you)" if uid == me_id else "")
-        rows.append({"Manager": name, "Total": sum(pts), "Best GW": max(pts), "Last GW": pts[-1], "_me": uid == me_id})
+        rows.append({"Manager": name, "_tot": sum(pts), "_live": live, "_best": max(pts or [0]), "_me": uid == me_id})
         series[name] = pts
-    return rows, series
+    return rows, series, gws
 
 
-def ai_page(out, players):
-    ss = st.session_state
-    st.markdown("### 🏆 Beat the AI")
-    st.caption("A virtual manager plays the real rules — a fresh £100.0m squad, 1 free transfer a week (bank up to 5), −4 per "
-               "extra transfer, real selling prices, one of each chip per half-season. Its squad is locked at each "
-               "deadline and scored with real FPL points (captain, autosubs, chips, hits). Beat it over the same gameweeks.")
-    for line in data.run_ai_cycle(int(out.built_at // 3600)):
-        if line.startswith("error"):
-            st.warning("The AI league couldn't update just now: " + line[6:])
-    weeks, results = data.ai_league(int(out.built_at // 60))
-    if not weeks:
-        st.info("The AI hasn't started yet — its first squad appears here shortly before the next deadline.")
-        return
-
+def _standings(out, weeks, results, cur, live_net, me):
     start_gw = min(weeks)
-    me = ss.user.id if ss.get("user") else None
+    done = sorted(g for g in results if g >= start_gw and g != cur)
+    ai_done = [int(results[g]["net"]) for g in done]
+    live_known = cur is not None and live_net is not None
+    rows, series, gws = _comparison(start_gw, done, cur if live_known else None, ai_done, live_net if live_known else None,
+                                    auth.list_linked_users(), me)
+    if not gws:
+        st.info(f"The comparison starts with GW{start_gw}, the AI's first gameweek. It appears here once that gameweek has begun.")
+        return
+    table = pd.DataFrame([{"Manager": r["Manager"], "Total": r["_tot"],
+                           f"GW{cur}" if live_known else "Last GW": r["_live"] if live_known else None,
+                           "Best GW": r["_best"], "_me": r["_me"]} for r in rows])
+    table = table.sort_values("Total", ascending=False).reset_index(drop=True)
+    for c in table.columns:                                 # whole numbers, with a dash where a manager has no points yet
+        if c not in ("Manager", "_me"):
+            table[c] = pd.Series([None if pd.isna(v) else int(v) for v in table[c]], dtype=object)
+    table.insert(0, "#", range(1, len(table) + 1))
+    last = gws[-1]
+    section_head("📊", "You vs the AI", f"GW{start_gw}" + (f" to GW{last}" if last != start_gw else "") + " · the AI's first gameweek is GW"
+                 + str(start_gw))
+    show_table(table.drop(columns="_me"), row_class=lambda r: "ai" if "The AI" in str(r["Manager"])
+               else "me" if "(you)" in str(r["Manager"]) else "")
+    mine = next((r for r in rows if r["_me"]), None)
+    ai_total = rows[0]["_tot"]
+    if mine:
+        diff = mine["_tot"] - ai_total
+        if diff > 0:
+            st.success(f"You're {diff} points ahead of the AI. 🎉")
+        elif diff < 0:
+            st.error(f"The AI leads you by {-diff} points.")
+        else:
+            st.info("Level with the AI.")
+    elif me is not None:
+        st.caption(f"Link your real FPL team (account panel) to join the table. Your points from GW{start_gw} onward are compared.")
+    if len(gws) >= 2:                                       # a line needs at least two points
+        chart = pd.DataFrame({k: v for k, v in series.items() if k == "The AI" or "(you)" in k},
+                             index=[f"GW{g}" for g in gws]).cumsum()
+        st.line_chart(chart)
+    st.caption(f"Everyone is scored on real FPL points minus transfer hits, only for gameweeks the AI has played (GW{start_gw} on)."
+               + (" The latest gameweek is still in progress." if live_known and cur not in out.finished else ""))
 
-    # ---- standings ---------------------------------------------------------------------------------------------------
-    if results:
-        gws = sorted(results)
-        ai_pts = [int(results[g]["net"]) for g in gws]
-        rows = [{"Manager": "🤖 The AI", "Total": sum(ai_pts), "Best GW": max(ai_pts), "Last GW": ai_pts[-1], "_me": False}]
-        hum, series = _human_totals(results, auth.list_linked_users(), me)
-        rows += hum
-        table = pd.DataFrame(rows).sort_values("Total", ascending=False).reset_index(drop=True)
-        table.insert(0, "#", range(1, len(table) + 1))
-        st.markdown(f"#### Standings · GW{gws[0]}–GW{gws[-1]}")
-        show_table(table.drop(columns="_me"), row_class=lambda r: "ai" if "The AI" in str(r["Manager"])
-                   else "me" if "(you)" in str(r["Manager"]) else "")
-        mine = next((r for r in rows if r["_me"]), None)
-        if mine:
-            diff = mine["Total"] - sum(ai_pts)
-            st.success(f"You're {diff} points ahead of the AI. 🎉") if diff > 0 else st.error(
-                f"The AI leads you by {-diff} points.") if diff < 0 else st.info("Level with the AI.")
-        elif me is not None:
-            st.caption("Link your real FPL team (account panel) and have played every gameweek shown to join the table.")
-        if len(gws) >= 2:                                   # a line needs at least two points
-            chart = pd.DataFrame({"The AI": ai_pts, **{k: v for k, v in series.items() if "(you)" in k}}, index=gws).cumsum()
-            st.line_chart(chart)
-        st.caption("Humans are scored on their real FPL points minus transfer hits for the same gameweeks the AI has played.")
-        extra_pages.report_card_panel(weeks, results)
+
+# ---- live section -----------------------------------------------------------------------------------------------------
+def _live_section(out, players, weeks, results, cur):
+    """The AI's squad for gameweek `cur` with every player's points. Returns the AI's net points for it (or None)."""
+    rec = weeks[cur]
+    df = data.ai_live_frame(cur, int(time.time() // 60))
+    finished = cur in out.finished
+    if df is None or df.empty:
+        res = None
     else:
-        st.info(f"The AI starts with GW{start_gw}. Standings appear after that gameweek finishes.")
+        pos_of = players["position"].to_dict()
+        team_of = players["team"].to_dict()
+        res = ai_live.score_live(rec, pos_of, team_of, df, ai_live.team_status(out.fixtures, cur))
+    stored = results.get(cur)
+    net = res["net"] if res else (int(stored["net"]) if stored else None)
+    done = [g for g in results if g != cur and g >= min(weeks)]
+    season = sum(int(results[g]["net"]) for g in done) + (net or 0)
+    pending = 0 if res is None else sum(1 for r in res["players"] if r["role"] == "xi" and res["states"].get(r["id"]) in ("upcoming", "playing"))
+    if res is not None and finished:
+        pending = 0
+    pill = ("<span class='live-pill final'><i></i>Final</span>" if finished else "<span class='live-pill'><i></i>Live</span>")
+    section_head("🤖", f"The AI's team · GW{cur}")
+    st.markdown(pill + f" <span style='color:#6b7a89;font-size:13px'>updated {datetime.now().strftime('%H:%M')}"
+                + ("" if finished else " · refreshes every minute") + "</span>", unsafe_allow_html=True)
+    tiles = []
+    if net is None:
+        tiles.append(("This gameweek", "—", "live points are unavailable right now", ""))
+    else:
+        sub = f"{res['gross']} gross" + (f" − {res['hit']} hit" if res["hit"] else "") if res else ""
+        tiles.append((f"GW{cur} points", str(net), sub, "good" if net > 0 else ""))
+    tiles.append(("Season total", str(season), f"GW{min(weeks)}" + (f" to GW{cur}" if cur != min(weeks) else "") + " (incl. live)", "gold"))
+    if res is not None:
+        best = max(res["players"], key=lambda r: r["pts"] * r["mult"], default=None)
+        if best and best["pts"] * best["mult"] > 0 and best["id"] in players.index:
+            tiles.append(("Top scorer", players.at[best["id"], "web_name"], f"{best['pts'] * best['mult']} pts"
+                          + (" (captain)" if best["mult"] > 1 else ""), "blue"))
+        tiles.append(("Still to play" if pending else "Players done", str(pending) if pending else "All", "of the starting XI" if pending else "", ""))
+    chip = rec.get("chip")
+    if chip:
+        tiles.append(("Chip played", C.CHIP_NAMES.get(chip, chip), "", "gold"))
+    stat_tiles(tiles)
+    if res is not None:
+        def stat(pid):
+            return ai_live.player_text(int(pid), res)[0]
 
-    # ---- the AI's upcoming squad -----------------------------------------------------------------------------------
-    nxt = weeks.get(max(weeks))
-    st.markdown(f"#### 🔮 AI squad for GW{nxt['gw']}")
+        def css(pid):
+            return ai_live.player_text(int(pid), res)[1]
+        draw_readonly_squad(rec["info"], players, ctx="ailive", stat=stat, css=css, show_opp=False)
+        st.markdown("<div class='legend'>Points per player, live from the FPL API. <b>C</b> = captain (points doubled), "
+                    "<b>↔</b> = automatic substitute (only applied once a player's match is over), grey = yet to play. A red dot "
+                    "marks a match in progress.</div>", unsafe_allow_html=True)
+    else:
+        draw_readonly_squad(rec["info"], players, ctx="ailive")
+        st.warning("Live points couldn't be loaded just now. The squad is shown without them; try again in a minute.")
+    return net
+
+
+def _next_section(players, weeks, cur):
+    later = [g for g in weeks if cur is None or g > cur]
+    if not later:
+        st.markdown("<div class='ai-note'>The AI picks its next squad about 30 hours before the next deadline, using the latest team news. "
+                    "It appears here then.</div>", unsafe_allow_html=True)
+        return
+    nxt = weeks[max(later)]
+    section_head("🔮", f"AI squad for GW{nxt['gw']}", "locked at the deadline")
     chips_used = ai_manager.chips_used_before(weeks, nxt["gw"] + 1)
     left = [C.CHIP_NAMES[k] for k, ok in team.chips_available(chips_used, nxt["gw"] + 1).items() if ok]
-    if results:                                                # the AI's running season total, right above its squad
-        net = [int(results[g]["net"]) for g in sorted(results)]
-        s1, s2, s3, s4 = st.columns(4)
-        s1.metric("🏆 Season points", sum(net))
-        s2.metric("Last GW", net[-1], delta=net[-1] - round(sum(net) / len(net)), help="Delta vs the AI's average week")
-        s3.metric("Best GW", max(net))
-        s4.metric("Avg per GW", f"{sum(net) / len(net):.1f}", help=f"Over {len(net)} gameweeks played")
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Free transfers next week", nxt["ft_after"])
-    c2.metric("Bank", f"£{nxt['bank']:.1f}m")
-    c3.metric("Chip this week", C.CHIP_NAMES.get(nxt["chip"], "—"))
+    stat_tiles([("Free transfers next week", str(nxt["ft_after"]), "", ""), ("Bank", f"£{nxt['bank']:.1f}m", "", ""),
+                ("Chip this week", C.CHIP_NAMES.get(nxt["chip"], "—"), "", "gold" if nxt["chip"] else "")])
     draw_readonly_squad(nxt["info"], players)
     st.markdown("<div class='legend'>Cards show £ price · xP = expected points next gameweek · C/V captain/vice. "
                 "A Free Hit squad is the one-week team that is actually played.</div>", unsafe_allow_html=True)
@@ -121,20 +200,61 @@ def ai_page(out, players):
     st.caption("Chips still available this half-season: " + (", ".join(left) or "none") + ". The squad can still change until "
                "the deadline as team news arrives.")
 
-    # ---- history ---------------------------------------------------------------------------------------------------
+
+def _history(players, weeks, results, cur):
+    past = sorted((g for g in results if g != cur), reverse=True)
+    if not past:
+        return
+    section_head("📜", "Past gameweeks")
+    for g in past:
+        r, rec = results[g], weeks.get(g)
+        title = f"GW{g}: {r['net']} pts" + (f" · {C.CHIP_NAMES[r['chip']]}" if r.get("chip") else "") + (
+            f" · hit −{r['hit']}" if r["hit"] else "")
+        with st.expander(title):
+            cap = r.get("captain")
+            if cap is not None and cap in players.index:
+                st.write(f"Captain: **{players.at[cap, 'web_name']}**" + (" (vice stepped in)" if r["captain_was_vice"] else ""))
+            for a, b in r["autosubs"]:
+                st.write(f"Auto-sub: {players.at[a, 'web_name']} → {players.at[b, 'web_name']}")
+            if rec:
+                st.markdown(rec["reason"])
+            show_table(pd.DataFrame([{"Player": players.at[x["id"], "web_name"], "Pts": x["pts"], "×": x["mult"],
+                                      "Role": x["role"]} for x in r["players"] if x["id"] in players.index]))
+
+
+def ai_page(out, players):
+    ss = st.session_state
+    section_head("🏆", "Beat the AI", "a virtual manager with real rules vs. real FPL teams")
+    st.markdown("<div class='ai-note'>The AI starts with a fresh £100.0m squad, gets 1 free transfer a week (bank up to 5), takes −4 per "
+                "extra transfer, uses real selling prices and one of each chip per half-season. Its squad is locked at every deadline and "
+                "scored with real FPL points: captain, auto-subs, chips and hits. Beat it over the same gameweeks.</div>",
+                unsafe_allow_html=True)
+    for line in data.run_ai_cycle(int(out.built_at // 3600)):
+        if line.startswith("error"):
+            st.warning("The AI league couldn't update just now: " + line[6:])
+    weeks, results = data.ai_league(int(out.built_at // 60))
+    if not weeks:
+        st.info("The AI hasn't started yet. Its first squad appears here shortly before the next deadline.")
+        return
+    me = ss.user.id if ss.get("user") else None
+    cur = current_gw(out, weeks)
+
+    if cur is not None:
+        running = cur not in out.finished
+        st.fragment(run_every=60 if running else None)(_live_fragment)(out, players, weeks, results, cur, me)
+    else:
+        st.info(f"The AI's first gameweek is GW{min(weeks)}. Its squad is locked at the deadline and live points start then.")
+        _standings(out, weeks, results, None, None, me)
+    _next_section(players, weeks, cur)
+    _history(players, weeks, results, cur)
     if results:
-        st.markdown("#### 📜 Past gameweeks")
-        for g in sorted(results, reverse=True):
-            r, rec = results[g], weeks.get(g)
-            title = f"GW{g}: {r['net']} pts" + (f" · {C.CHIP_NAMES[r['chip']]}" if r.get("chip") else "") + (
-                f" · hit −{r['hit']}" if r["hit"] else "")
-            with st.expander(title):
-                cap = r.get("captain")
-                if cap is not None and cap in players.index:
-                    st.write(f"Captain: **{players.at[cap, 'web_name']}**" + (" (vice stepped in)" if r["captain_was_vice"] else ""))
-                for a, b in r["autosubs"]:
-                    st.write(f"Auto-sub: {players.at[a, 'web_name']} → {players.at[b, 'web_name']}")
-                if rec:
-                    st.markdown(rec["reason"])
-                show_table(pd.DataFrame([{"Player": players.at[x["id"], "web_name"], "Pts": x["pts"], "×": x["mult"],
-                                          "Role": x["role"]} for x in r["players"] if x["id"] in players.index]))
+        extra_pages.report_card_panel(weeks, results)
+
+
+def _live_fragment(out, players, weeks, results, cur, me):
+    """The live squad and the comparison, refreshed together every minute while matches are on."""
+    ss = st.session_state
+    if ss.get("selected") is not None:                      # a player card was clicked: leave the fragment so his profile opens
+        st.rerun()
+    net = _live_section(out, players, weeks, results, cur)
+    _standings(out, weeks, results, cur, net, me)

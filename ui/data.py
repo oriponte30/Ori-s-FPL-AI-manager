@@ -53,6 +53,15 @@ def ai_league(version: int):
     return ({g: ai_manager.load_record(r) for g, r in ai_store.all_weeks().items()}, ai_store.all_results())
 
 
+@st.cache_data(ttl=60, show_spinner=False, max_entries=8)
+def ai_live_frame(gw: int, minute: int):
+    """Every player's live points and minutes for a gameweek (re-fetched at most once a minute), or None if the API is down."""
+    try:
+        return api.fetch_live_gw(int(gw))
+    except Exception:                                       # noqa: BLE001
+        return None
+
+
 @st.cache_data(ttl=1800, show_spinner=False, max_entries=200)
 def entry_gameweeks(team_id: str):
     """[{event, points, event_transfers_cost}] for a real FPL team, or None if it can't be read."""

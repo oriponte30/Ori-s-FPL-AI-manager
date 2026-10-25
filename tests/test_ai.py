@@ -311,6 +311,36 @@ def test_goalkeeper_autosub():
 
 
 # ---- the page --------------------------------------------------------------------------------------------------------
+def _seed_two_weeks():
+    os.environ["FPL_AUTH_DB"] = SHARED_DB
+    ai_store.init_tables()
+    ai_store.clear_all()
+    for n in (7, 8):
+        Wn = World(seed=7, next_gw=n)
+        out = model.build_model(Wn.bootstrap(), Wn.fixtures_json(), pd.concat(Wn.live.values(), ignore_index=True), None)
+        dl = out.events.loc[out.events["id"] == n, "deadline"].iloc[0].to_pydatetime()
+        ai_runner.run_cycle(out, now=dl - timedelta(hours=5), live_fetcher=lambda g, Wn=Wn: Wn.live[g])
+
+
+def test_page_shows_live_points_per_player(monkeypatch):
+    _seed_two_weeks()
+    from ui import actions, data
+    ids = list(fake_env.W.players["id"])
+    frame = pd.DataFrame({"id": ids, "gw": 8, "minutes": 90.0, "total_points": 5.0})
+    monkeypatch.setattr(data, "ai_live_frame", lambda gw, minute: frame)
+    t = AppTest.from_file(SCRIPT, default_timeout=120)
+    t.session_state["user"] = fake_env.TEST_USER
+    t.run()
+    t.session_state["page"] = actions.PAGE_AI
+    t.run()
+    assert not t.exception, t.exception
+    html = " ".join(m.value for m in t.markdown)
+    assert "<span class='live-pill'" in html or "live-pill final" in html
+    assert "5 pts" in html or "5×2 = 10" in html                          # each player shows what he scored
+    assert "GW8 points" in html and "Season total" in html
+    ai_store.clear_all()
+
+
 def test_page_shows_standings_and_squad():
     os.environ["FPL_AUTH_DB"] = SHARED_DB
     ai_store.init_tables()
@@ -329,9 +359,57 @@ def test_page_shows_standings_and_squad():
     t.run()
     assert not t.exception, t.exception
     text = " ".join(m.value for m in t.markdown)
-    assert "Beat the AI" in text and "AI squad for GW8" in text
-    assert any("Standings" in m.value for m in t.markdown)
+    assert "Beat the AI" in text and "team · GW8" in text and "You vs the AI" in text
     assert any("class='pcard" in m.value or 'class="pcard' in m.value for m in t.markdown)   # drawn on a pitch
-    assert sum(1 for b in t.button if "cbtn_ai_" in (b.key or "")) == 15          # every AI player opens his profile
+    assert sum(1 for b in t.button if "cbtn_ailive_" in (b.key or "")) == 15          # every AI player opens his profile
     assert any("report card" in e.label for e in t.expander)                       # how accurate was the model?
     ai_store.clear_all()
+
+
+# ---- live points ---------------------------------------------------------------------------------------------------
+def _frame(rows):
+    return pd.DataFrame([{"id": i, "gw": 8, "minutes": m, "total_points": p} for i, (m, p) in rows.items()])
+
+
+def test_live_pending_players_are_not_subbed_out_or_replaced_as_captain():
+    from core import ai_live
+    info = _info()
+    pos = dict(POS)
+    team_of = {i: (1 if info[i]["order"] <= 8 else 2) for i in info}          # clubs 1 and 2
+    cap = next(i for i, v in info.items() if v["is_cap"])
+    rec = {"gw": 8, "info": info, "chip": None, "hit": 0}
+    pts = {i: 2 for i in info}
+    mins = {i: 90 for i in info}
+    for i in info:                                           # club 2 hasn't kicked off: nobody there has minutes yet
+        if team_of[i] == 2:
+            mins[i], pts[i] = 0, 0
+    live = pd.DataFrame([{"id": i, "gw": 8, "minutes": mins[i], "total_points": pts[i]} for i in info])
+    res = ai_live.score_live(rec, pos, team_of, live, {1: "done", 2: "upcoming"})
+    assert res["autosubs"] == []                             # nothing is replaced before his club has played
+    assert res["states"][next(i for i in info if team_of[i] == 2)] == "upcoming"
+    # once club 2's matches are over and they didn't play, the usual automatic substitutions apply
+    res2 = ai_live.score_live(rec, pos, team_of, live, {1: "done", 2: "done"})
+    assert all(v in ("dnp", "played") for v in res2["states"].values())
+    assert cap in res["states"]
+
+
+def test_player_text_labels():
+    from core import ai_live
+    res = {"players": [{"id": 1, "pts": 6, "mult": 2, "minutes": 90, "role": "xi"},
+                       {"id": 2, "pts": 0, "mult": 1, "minutes": 0, "role": "xi"},
+                       {"id": 3, "pts": -1, "mult": 1, "minutes": 40, "role": "xi"}],
+           "states": {1: "playing", 2: "upcoming", 3: "played"}, "autosubs": []}
+    assert ai_live.player_text(1, res)[0] == "6×2 = 12" and "pts-live" in ai_live.player_text(1, res)[1]
+    assert ai_live.player_text(2, res)[0] == "Yet to play"
+    assert "pts-neg" in ai_live.player_text(3, res)[1]
+
+
+def test_team_status_handles_double_gameweeks():
+    from core import ai_live
+    fx = pd.DataFrame([
+        {"event": 8, "team_h": 1, "team_a": 2, "finished": True, "team_h_score": 1.0, "team_a_score": 0.0},
+        {"event": 8, "team_h": 1, "team_a": 3, "finished": False, "team_h_score": float("nan"), "team_a_score": float("nan")},
+        {"event": 8, "team_h": 4, "team_a": 5, "finished": False, "team_h_score": 0.0, "team_a_score": 0.0}])
+    st_ = ai_live.team_status(fx, 8)
+    assert st_[1] == "live" and st_[2] == "done" and st_[3] == "upcoming" and st_[4] == "live"
+    assert ai_live.team_status(fx, 9) == {}

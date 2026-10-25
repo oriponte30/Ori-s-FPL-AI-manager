@@ -125,6 +125,16 @@ APP_CSS = f"""
 .ptable tbody tr.ai td {{ background: rgba(52,152,219,.16); font-weight: 800; }}
 .ptable .pos {{ color: #1e8449; font-weight: 800; }} .ptable .neg {{ color: #c0392b; font-weight: 800; }}
 .legend {{ color: #5d6d7e; font-size: 13px; margin: 2px 0 10px; }}
+.live-pill {{ display: inline-flex; align-items: center; gap: 6px; background: #fdecea; color: #c0392b; border: 1px solid #f5b7b1; border-radius: 999px; padding: 2px 11px 2px 9px; font: 800 12px 'Segoe UI', sans-serif; letter-spacing: .8px; text-transform: uppercase; vertical-align: middle; }}
+.live-pill i {{ width: 8px; height: 8px; border-radius: 50%; background: #e74c3c; animation: livepulse 1.4s ease-in-out infinite; }}
+.live-pill.final {{ background: #eaf6ee; color: #1e8449; border-color: #b7e1c4; }} .live-pill.final i {{ background: #27ae60; animation: none; }}
+@keyframes livepulse {{ 0%, 100% {{ opacity: 1; transform: scale(1); }} 50% {{ opacity: .35; transform: scale(.7); }} }}
+.pcard.pts-hi .pstat {{ background: #f1c40f; color: #111 !important; border-color: #f1c40f; }}
+.pcard.pts-neg .pstat {{ background: #c62828; color: #fff !important; border-color: #ff8a80; }}
+.pcard.pts-wait .pstat {{ background: rgba(255,255,255,.2); color: #eef3f8 !important; border-color: rgba(255,255,255,.4); font-weight: 600; }}
+.pcard.pts-bench {{ opacity: .82; }}
+.pcard.pts-live .pstat::before {{ content: "● "; color: #ff5252; }}
+.ai-note {{ background: rgba(255,255,255,.78); border: 1px solid #e3e8ee; border-radius: 14px; padding: 10px 14px; color: #34495e; font-size: 13.5px; margin: 4px 0 12px; font-family: 'Segoe UI', Tahoma, sans-serif; }}
 
 /* ---------- stat tiles, section headings ---------- */
 .tiles {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 6px 0 16px; font-family: 'Segoe UI', Tahoma, sans-serif; }}
