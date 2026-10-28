@@ -7,6 +7,7 @@ import streamlit as st
 from core import ai_manager, images, planner, team
 from core import config as C
 
+from . import chip_editor
 from .components import draw_readonly_squad, esc, face_html
 
 _DIFF_BG = {1: "#2ecc71", 2: "#a9e5b8", 3: "#ecf0f1", 4: "#f5b7b1", 5: "#e74c3c"}
@@ -176,7 +177,7 @@ def _changes_html(changes, players, sells) -> str:
     return "".join(rows)
 
 
-def _fh_extra(x, players):
+def _fh_extra(x, players, out=None, ids=None):
     w = x["week"]
     reasons = "".join(f"<li>{esc(r)}</li>" for r in x["reasons"])
     st.markdown(f"<div class='cp-card'><h4>Why GW{w['gw']} is the week to look at</h4><ul>{reasons}</ul></div>", unsafe_allow_html=True)
@@ -185,10 +186,13 @@ def _fh_extra(x, players):
     st.markdown(f"#### 🎩 The Free Hit team for GW{w['gw']}")
     st.caption("Built for this one gameweek only: all that matters is the best starting XI and captain. The bench is just the "
                "cheapest legal filler and later gameweeks are ignored — after the week your old squad returns. Tap a player for his profile.")
-    draw_readonly_squad(w["plan"].info, players, "fh")
+    if out is None:
+        draw_readonly_squad(w["plan"].info, players, "fh")
+        return
+    st.fragment(chip_editor.editor)(out, players, "fh", w["plan"], [w["k"]], "Free Hit", current_ids=ids, ai_points=w["fh_xp"])
 
 
-def _wc_extra(x, players):
+def _wc_extra(x, players, out=None, ids=None):
     plan = x["plan"]
     cur = sum(k["cur_xp"] for k in plan["weeks"])
     new = sum(k["wc_xp"] for k in plan["weeks"])
@@ -198,13 +202,16 @@ def _wc_extra(x, players):
     st.markdown("#### 🃏 The Wildcard squad to build")
     st.caption(f"Planned for the next {plan['horizon']} gameweeks (later weeks count slightly less): good fixtures, a settled "
                "starting XI and a bench that will actually play. Tap a player for his profile.")
-    draw_readonly_squad(plan["plan"].info, players, "wc")
-    if plan["changes"]:
-        st.markdown("##### The moves")
-        st.markdown(_changes_html(plan["changes"], players, {}), unsafe_allow_html=True)
+    if out is None:
+        draw_readonly_squad(plan["plan"].info, players, "wc")
+        if plan["changes"]:
+            st.markdown("##### The moves")
+            st.markdown(_changes_html(plan["changes"], players, {}), unsafe_allow_html=True)
+        return
+    st.fragment(chip_editor.editor)(out, players, "wc", plan["plan"], list(range(1, plan["horizon"] + 1)), "Wildcard", current_ids=ids)
 
 
-def _chip_tab(rep: dict, players=None):
+def _chip_tab(rep: dict, players=None, out=None, ids=None):
     lvl = rep["level"]
     status = {"used": "Already used", "locked": "Not available", "active": "Active this week"}.get(
         rep["status"], f"Available · use {'before the GW' + str(rep['window']) + ' deadline' if rep['window'] == C.CHIP_SPLIT_GW else 'before the season ends'}")
@@ -221,8 +228,8 @@ def _chip_tab(rep: dict, players=None):
         st.markdown(f"<div class='cp-note'>{esc(_HOW[rep['chip']])}</div>", unsafe_allow_html=True)
     x = rep.get("extra")
     if x and players is not None:
-        {"tc": lambda: _tc_extra(x, players), "bb": lambda: _bb_extra(x), "fh": lambda: _fh_extra(x, players),
-         "wc": lambda: _wc_extra(x, players)}[x["type"]]()
+        {"tc": lambda: _tc_extra(x, players), "bb": lambda: _bb_extra(x), "fh": lambda: _fh_extra(x, players, out, ids),
+         "wc": lambda: _wc_extra(x, players, out, ids)}[x["type"]]()
     if rep["later"] and rep["status"] == "available":
         st.markdown(f"<div class='cp-later'>🔭 <b>Further ahead in this chip window:</b> {esc(rep['later'])}</div>",
                     unsafe_allow_html=True)
@@ -254,7 +261,7 @@ def chip_page(out, players):
     labels = [f"{r['icon']} {r['name']}" + (f" {marks[r['status']]}" if r["status"] in marks else "") for r in reps.values()]
     for tab, rep in zip(st.tabs(labels), reps.values()):
         with tab:
-            _chip_tab(rep, players)
+            _chip_tab(rep, players, out, list(sq.ids))
     st.caption("The 🏆 AI manager judges its chips the same way: it waits for a clearly good week and uses them before they expire.")
 
 

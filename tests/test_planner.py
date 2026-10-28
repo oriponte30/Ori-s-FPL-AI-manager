@@ -270,6 +270,6 @@ def test_chips_page_shows_captain_free_hit_team_and_wildcard_team(at):
     html = " ".join(m.value for m in at.markdown)
     assert "Who to captain" in html and "What Bench Boost would add" in html
     assert "The Free Hit team for GW" in html
-    assert sum(1 for b in at.button if "cbtn_fh_" in (b.key or "")) == 15            # every Free Hit player opens his profile
+    assert sum(1 for b in at.button if "cbtn_fhe_" in (b.key or "")) == 15            # every Free Hit player opens his profile
     # (the synthetic account has already used its Wildcard, so that tab shows "Used in GW2" instead of a squad)
     assert "Used in GW2" in html
