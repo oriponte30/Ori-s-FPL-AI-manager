@@ -190,13 +190,17 @@ def state_icon(p) -> str:
 
 # ---- cards -------------------------------------------------------------------------------------------------
 def player_card(p: dict, key: str, ctx: str, *, tag: str = "", cap: bool = False, vice: bool = False,
-                css: str = "", show_opp: bool = True, stat: str | None = None):
-    """Pitch/bench card. The invisible Streamlit button stretched over it receives the click."""
+                css: str = "", show_opp: bool = True, stat: str | None = None, opp_k: int | None = None):
+    """Pitch/bench card. opp_k: show the opponent of that upcoming gameweek (1 = next) instead of the next one. The invisible Streamlit button stretched over it receives the click."""
     badge = "<span class='badge'>C</span>" if cap else ("<span class='badge v'>V</span>" if vice else "")
     icon = state_icon(p)
     st_html = f"<span class='pstate'>{icon}</span>" if icon else ""
     tag_html = f"<div class='slot-tag'>{esc(tag)}</div>" if tag else ""
-    opp = f"<div class='popp {fdr_class(p)}'>{esc(p['next_opponent'])}</div>" if show_opp else ""
+    if show_opp and opp_k and f"opp_g{opp_k}" in p:
+        d = p.get(f"pfdr_g{opp_k}", 3)
+        opp = f"<div class='popp f{int(round(min(5, max(1, d))))}'>{esc(p[f'opp_g{opp_k}'])}</div>"
+    else:
+        opp = f"<div class='popp {fdr_class(p)}'>{esc(p['next_opponent'])}</div>" if show_opp else ""
     stat_txt = esc(stat) if stat is not None else f"£{p['now_cost']:.1f}m · xP {p['xp']:.1f}"
     with st.container(key=f"card_{ctx}_{key}"):
         st.markdown(
@@ -239,7 +243,7 @@ def _row(cards, n_slots: int = 5):
             fn()
 
 
-def draw_squad(sq, players, ctx: str, stat=None, show_opp: bool = True):
+def draw_squad(sq, players, ctx: str, stat=None, show_opp: bool = True, opp_k: int | None = None):
     """The pitch (XI by position) and the bench. Clicks go through actions.on_card_click / on_slot_click."""
     ss = st.session_state
     rows = players.loc[sq.ids].to_dict("index") if sq.ids else {}
@@ -259,7 +263,7 @@ def draw_squad(sq, players, ctx: str, stat=None, show_opp: bool = True):
     def card_fn(pid, tag=""):
         p, v = rows[pid], sq.info[pid]
         return lambda: player_card(p, str(pid), ctx, tag=tag, cap=v["is_cap"], vice=v["is_vice"], css=css_for(pid),
-                                   show_opp=show_opp, stat=stat(pid) if stat else None)
+                                   show_opp=show_opp, stat=stat(pid) if stat else None, opp_k=opp_k)
 
     def slot_fn(vac):
         def draw():
@@ -301,7 +305,7 @@ def static_card_html(p: dict, *, tag: str = "", cap: bool = False, vice: bool = 
             f"<div class='popp {fdr_class(p)}'>{esc(p['next_opponent'])}</div></div>")
 
 
-def draw_readonly_squad(info: dict, players, ctx: str = "ai", stat=None, css=None, show_opp: bool = True):
+def draw_readonly_squad(info: dict, players, ctx: str = "ai", stat=None, css=None, show_opp: bool = True, opp_k: int | None = None):
     """A pitch + bench for a lineup {pid: {order, is_cap, is_vice}} that can't be edited (the AI's team, a rival's team, a
     what-if). Cards are clickable: they open the player's profile, exactly like on the Squad tab.
     stat(pid) -> text for the stat line (default £ · xP); css(pid) -> extra card class (e.g. 'source' = green outline)."""
@@ -312,7 +316,7 @@ def draw_readonly_squad(info: dict, players, ctx: str = "ai", stat=None, css=Non
     def fn(pid, tag=""):
         v = info[pid]
         return lambda: player_card(rows[pid], str(pid), ctx, tag=tag, cap=v["is_cap"], vice=v["is_vice"],
-                                   css=css(pid) if css else "", show_opp=show_opp, stat=stat(pid) if stat else None)
+                                   css=css(pid) if css else "", show_opp=show_opp, stat=stat(pid) if stat else None, opp_k=opp_k)
 
     with st.container(key=f"pitch_{ctx}"):
         st.markdown(PITCH_LINES, unsafe_allow_html=True)

@@ -23,6 +23,10 @@ def _draft(ctx: str, plan, players):
     return cur["squad"]
 
 
+def _stat(players, i, xl) -> str:
+    return f"£{players.at[i, 'now_cost']:.1f}m · xP {xl.get(i, 0):.1f}"
+
+
 def _src(ctx):
     return st.session_state[f"chipsrc_{ctx}"]
 
@@ -100,7 +104,7 @@ def summary(out, players, ctx: str, plan, k_weeks: list, label: str, current_ids
                     f"Tap any player to open his profile, change him, or make him captain.</div>", unsafe_allow_html=True)
     with c2:
         wide_button(f"✏️ Edit this {label} team", on_click=enter, args=(ctx,), type="primary", key=f"{ctx}_edit")
-    draw_readonly_squad(sq.info, players, ctx=f"{ctx}e", stat=lambda i: f"xP {xl.get(i, 0):.1f}", show_opp=False)
+    draw_readonly_squad(sq.info, players, ctx=f"{ctx}e", stat=lambda i: _stat(players, i, xl), opp_k=k_weeks[0])
     if edited:
         wide_button("↩ Back to the suggestion", on_click=reset, args=(ctx,), key=f"{ctx}_reset")
     if current_ids:
@@ -140,4 +144,4 @@ def edit_screen(out, players):
         a.warning(f"🔄 Pick who to swap with **{src_p['web_name']}** — highlighted players are valid moves.")
         with b:
             wide_button("Cancel swap", on_click=actions.cancel_swap)
-    draw_squad(sq, players, "pitch", stat=lambda i: f"xP {xl.get(i, 0):.1f}", show_opp=False)
+    draw_squad(sq, players, "pitch", stat=lambda i: _stat(players, i, xl), opp_k=src["k_weeks"][0])
