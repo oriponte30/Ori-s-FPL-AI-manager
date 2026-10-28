@@ -58,32 +58,45 @@ def test_moves_vs_current_squad(out, fh):
     assert all(a in UT["squad"] and b in sq.ids for a, b in moves)
 
 
-def test_chips_page_has_a_working_editor_for_free_hit_and_wildcard():
+def _btn(t, label_part):
+    return next(b for b in t.button if label_part in b.label)
+
+
+def test_chip_team_is_edited_like_my_squad():
     t = AppTest.from_file(SCRIPT, default_timeout=180)
     import tests.fake_env as fake_env
     t.session_state["user"] = fake_env.TEST_USER
     t.run()
     t.session_state["squad"].chips_used = []                          # the test squad has played its Wildcard: give it back
+    real = t.session_state["squad"]
     t.session_state["page"] = "🎯 Chips"
     t.run()
     assert not t.exception, t.exception
-    keys = {s.key for s in t.selectbox}
-    assert {"fh_out", "wc_out", "fh_cap", "wc_cap"} <= keys
-    html = " ".join(m.value for m in t.markdown)
-    assert "Edit this Free Hit team" in html and "Edit this Wildcard team" in html
-    # swap one Free Hit player for a candidate through the page itself
-    # swap one Free Hit player through the page itself
+    assert not list(t.selectbox) or all(not s.key or not s.key.startswith(("fh_", "wc_")) for s in t.selectbox)   # no selectbox editor
+    assert "Edit this Free Hit team" in " ".join(b.label for b in t.button)
     d = t.session_state["chipdraft_fh"]["squad"]
-    victim = d.ids[0]
+    pid = next(i for i in d.ids if d.info[i]["order"] <= 11 and i not in (j for j in d.info if d.info[j]["is_cap"]))
     before = set(d.ids)
-    t.selectbox(key="fh_out").set_value(victim).run()
+    t.button(key=f"cbtn_fhe_{pid}").click().run()                     # tap a player: the profile opens on the chip team
     assert not t.exception, t.exception
-    inn = t.selectbox(key="fh_in")
-    assert len(inn.options) > 0                                       # there is someone to bring in
-    inn.select_index(0).run()
-    t.button(key="fh_swapbtn").click().run()
+    assert t.session_state["squad"] is d and t.session_state["selected"] == pid
+    _btn(t, "Transfer out").click().run()
     assert not t.exception, t.exception
-    after = set(t.session_state["chipdraft_fh"]["squad"].ids)
-    assert len(after - before) == 1 and victim not in after
-    t.button(key="fh_reset").click().run()                            # back to the suggestion
-    assert victim in set(t.session_state["chipdraft_fh"]["squad"].ids)
+    assert pid not in t.session_state["squad"].ids and t.session_state["squad"].vacancies
+    assert any("Done" in b.label for b in t.button)                    # still on the edit screen, empty slot on the pitch
+    t.button(key=f"cbtn_pitch_slot{t.session_state['squad'].vacancies[0]['order']}").click().run()
+    assert not t.exception, t.exception
+    assert t.session_state["view"] == "market"
+    mk = next(k for k in (b.key for b in t.button if b.key and b.key.startswith("cbtn_mkt_")))
+    t.button(key=mk).click().run()
+    assert not t.exception, t.exception
+    _btn(t, "Sign").click().run()
+    assert not t.exception, t.exception
+    new = set(t.session_state["squad"].ids)
+    assert len(new) == 15 and len(new - before) == 1 and pid not in new
+    _btn(t, "Done").click().run()                                      # the real squad comes back
+    assert not t.exception, t.exception
+    assert t.session_state["squad"] is real and not t.session_state["chip_edit"]
+    assert set(t.session_state["chipdraft_fh"]["squad"].ids) == new   # the edit is kept on the Chips tab
+    _btn(t, "Back to the suggestion").click().run()
+    assert pid in set(t.session_state["chipdraft_fh"]["squad"].ids)

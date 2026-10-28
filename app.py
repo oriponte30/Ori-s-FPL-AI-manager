@@ -23,7 +23,7 @@ from core import config as C  # noqa: E402
 from core.model import safe_xp  # noqa: E402
 from core.squad import Squad  # noqa: E402
 from core import auth as auth_core  # noqa: E402
-from ui import actions, ai_page, data, extra_pages, pages, planner_pages, session_cookie  # noqa: E402
+from ui import actions, ai_page, chip_editor, data, extra_pages, pages, planner_pages, session_cookie  # noqa: E402
 from ui.auth_pages import account_panel, auth_gate, phone_nudge, recovery_notice  # noqa: E402
 from ui.components import header, wide_button  # noqa: E402
 from ui.styles import APP_CSS, DARK_CSS  # noqa: E402
@@ -138,7 +138,9 @@ def main():
 
     if out.stale:
         st.warning("⚠️ The FPL servers can't be reached, so you're seeing saved data. Use ♻️ Refresh to retry.")
-    if sq is not None:
+    if ss.get("chip_edit") and ss.chip_edit["draft"] is not sq:
+        ss.chip_edit = None                         # the squad was reloaded or cleared: nothing left to edit
+    if sq is not None and not ss.get("chip_edit"):
         header(out.next_gw, deadline_text(out), sq, players, sq.hit_cost(ss.ft_input), ss.ft_input)
 
     if ss.selected is not None:
@@ -152,6 +154,10 @@ def main():
         return
     if ss.view == "market" and sq is not None:
         pages.market_page(out, players)
+        return
+
+    if ss.get("chip_edit"):                         # editing a Free Hit / Wildcard team: the My Squad pitch on a copy of the squad
+        chip_editor.edit_screen(out, players)
         return
 
     # ---- main pages (only the active one renders, so every click is fast) ------------------------------

@@ -16,7 +16,9 @@ def make_draft(plan, players) -> Squad:
     selling = {i: float(players.at[i, "now_cost"]) for i in ids}
     s = Squad(ids=list(ids), info=copy.deepcopy(plan.info), selling=selling, bank=round(float(plan.budget) - sum(selling.values()), 1),
               baseline_ids=list(ids))
-    return s.attach(players)
+    s.attach(players)
+    s.save_snapshot()
+    return s
 
 
 def candidates(players, squad: Squad, out_id: int, xp: dict, limit: int = 80) -> list:

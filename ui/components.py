@@ -239,7 +239,7 @@ def _row(cards, n_slots: int = 5):
             fn()
 
 
-def draw_squad(sq, players, ctx: str):
+def draw_squad(sq, players, ctx: str, stat=None, show_opp: bool = True):
     """The pitch (XI by position) and the bench. Clicks go through actions.on_card_click / on_slot_click."""
     ss = st.session_state
     rows = players.loc[sq.ids].to_dict("index") if sq.ids else {}
@@ -258,7 +258,8 @@ def draw_squad(sq, players, ctx: str):
 
     def card_fn(pid, tag=""):
         p, v = rows[pid], sq.info[pid]
-        return lambda: player_card(p, str(pid), ctx, tag=tag, cap=v["is_cap"], vice=v["is_vice"], css=css_for(pid))
+        return lambda: player_card(p, str(pid), ctx, tag=tag, cap=v["is_cap"], vice=v["is_vice"], css=css_for(pid),
+                                   show_opp=show_opp, stat=stat(pid) if stat else None)
 
     def slot_fn(vac):
         def draw():

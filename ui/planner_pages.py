@@ -189,7 +189,7 @@ def _fh_extra(x, players, out=None, ids=None):
     if out is None:
         draw_readonly_squad(w["plan"].info, players, "fh")
         return
-    st.fragment(chip_editor.editor)(out, players, "fh", w["plan"], [w["k"]], "Free Hit", current_ids=ids, ai_points=w["fh_xp"])
+    chip_editor.summary(out, players, "fh", w["plan"], [w["k"]], "Free Hit", current_ids=ids)
 
 
 def _wc_extra(x, players, out=None, ids=None):
@@ -208,7 +208,7 @@ def _wc_extra(x, players, out=None, ids=None):
             st.markdown("##### The moves")
             st.markdown(_changes_html(plan["changes"], players, {}), unsafe_allow_html=True)
         return
-    st.fragment(chip_editor.editor)(out, players, "wc", plan["plan"], list(range(1, plan["horizon"] + 1)), "Wildcard", current_ids=ids)
+    chip_editor.summary(out, players, "wc", plan["plan"], list(range(1, plan["horizon"] + 1)), "Wildcard", current_ids=ids)
 
 
 def _chip_tab(rep: dict, players=None, out=None, ids=None):

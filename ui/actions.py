@@ -24,7 +24,7 @@ DEFAULTS = dict(
     horizon=C.DEFAULT_HORIZON, half_life=C.DEFAULT_HALF_LIFE, min_value=96.0, db_limit=24, run_counter=0,
     gate_enabled=True, gate_horizon=C.GATE_HORIZON, gate_min_gain=C.GATE_MIN_GAIN, gate_flex=C.GATE_FLEX_BASE,
     user=None, auth_error=None, pending_cookie=None, session_token=None, is_draft=False, recovery_notice=None, reset_result=None,
-    otp_pending=None, phone_nudge_hidden=False, plan_loaded=False, plan_snapshot=None, dark=False, alert_error=None, observe=None, profile_ro=None, wi=None,
+    otp_pending=None, phone_nudge_hidden=False, plan_loaded=False, plan_snapshot=None, dark=False, alert_error=None, observe=None, profile_ro=None, wi=None, chip_edit=None,
 )
 
 
@@ -436,6 +436,9 @@ def close_market():
 
 def on_card_click(ctx: str, pid: int):
     ss = st.session_state
+    if ctx in ("fhe", "wce"):                                 # a player on the Free Hit / Wildcard team: edit it like My Squad
+        from . import chip_editor
+        chip_editor.enter(ctx[:-1])
     if ctx == "pitch" and ss.mode == "swap":
         if pid == ss.swap_src:
             ss.mode = None
