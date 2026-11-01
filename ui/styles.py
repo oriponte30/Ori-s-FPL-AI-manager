@@ -4,6 +4,22 @@ SILHOUETTE = ("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' v
               "<circle cx='50' cy='38' r='17' fill='%23b8c2cf'/><path d='M14 100c2-26 18-38 36-38s34 12 36 38z' "
               "fill='%23b8c2cf'/></svg>")
 
+_SMALL = f"""
+  .wp .face {{ width: 44px; height: 44px; }} .wp-n {{ font-size: 11px; }} .wp-m {{ font-size: 9.5px; }} .wp-pts {{ font-size: 10.5px; padding: 1px 6px; }}
+  [class*="st-key-wp_grid"] [data-testid="stHorizontalBlock"] {{ gap: 4px !important; }}
+  .block-container {{ padding-left: .6rem; padding-right: .6rem; }}
+  .top-card {{ padding: 12px 14px; }} .top-card h1 {{ font-size: 1.5rem; }} .top-card .stats {{ text-align: left; }}
+  [class*="st-key-pitch"], [class*="st-key-bench"] {{ padding-left: 2px; padding-right: 2px; }}
+  [class*="st-key-pitch"] [data-testid="stHorizontalBlock"], [class*="st-key-bench"] [data-testid="stHorizontalBlock"] {{ flex-wrap: nowrap !important; gap: 2px !important; }}
+  [class*="st-key-pitch"] [data-testid="stColumn"], [class*="st-key-bench"] [data-testid="stColumn"] {{ min-width: 0 !important; width: auto !important; flex: 1 1 0 !important; }}
+  .pimg {{ width: 40px; height: 44px; }} .pimg img.shirt {{ width: 40px; }} .face {{ width: 46px; height: 46px; }}
+  .pname {{ font-size: 10px; padding: 1px 4px; }} .pstat {{ font-size: 9.5px; padding: 1px 3px; }} .popp {{ font-size: 9px; padding: 1px 3px; }}
+  .pname, .pstat, .popp {{ white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }}
+  .badge {{ min-width: 16px; height: 16px; font-size: 9px; right: -4px; }}
+  .st-key-nav button p, .st-key-nav label p {{ font-size: 14px; }} .st-key-nav button {{ padding: 6px 10px; }}
+  .empty-slot {{ min-height: 96px; }}
+"""
+
 APP_CSS = f"""
 <style>
 /* ---------- page ---------- */
@@ -355,21 +371,33 @@ table.cmp td.win {{ background: rgba(46,204,113,.22); color: #14532d; font-weigh
 .ch-leg {{ display: flex; gap: 14px; font-size: 12.5px; color: #6b7a89; font-weight: 700; margin: 2px 0 2px; font-family: 'Segoe UI', Tahoma, sans-serif; }}
 .ch-leg i {{ display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }}
 
+
+/* ---------- list cards (phone-friendly replacement for tables) ---------- */
+.mlist {{ display: flex; flex-direction: column; gap: 10px; margin: 6px 0 14px; font-family: 'Segoe UI', Tahoma, sans-serif; }}
+.mcard {{ background: rgba(255,255,255,.94); border: 1px solid #e3e8ee; border-left: 6px solid #b2bec3; border-radius: 16px; padding: 11px 14px 12px; box-shadow: 0 3px 12px rgba(0,0,0,.07); }}
+.mcard.me {{ border-left-color: #27ae60; background: linear-gradient(90deg, rgba(46,204,113,.20), rgba(255,255,255,.94) 65%); }}
+.mcard.ai {{ border-left-color: #3498db; background: linear-gradient(90deg, rgba(52,152,219,.18), rgba(255,255,255,.94) 65%); }}
+.mt {{ font-weight: 800; font-size: 16px; color: #1b2733; margin-bottom: 7px; overflow-wrap: anywhere; }}
+.mg {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 6px 10px; }}
+.mk .ml {{ font-size: 10.5px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase; color: #6b7a89; }}
+.mk .mv {{ font-size: 15px; font-weight: 800; color: #1b2733; font-variant-numeric: tabular-nums; }}
+.mk .mv.pos {{ color: #1e8449; }} .mk .mv.neg {{ color: #c0392b; }}
+
+/* ---------- the screenshot import hero ---------- */
+.st-key-shot_hero {{ background: linear-gradient(135deg, #e74c3c 0%, #ff7b6b 55%, #ffb199 100%); border-radius: 22px; padding: 20px 22px 16px;
+  box-shadow: 0 10px 28px rgba(231,76,60,.28); margin: 4px 0 18px; }}
+.st-key-shot_hero, .st-key-shot_hero p, .st-key-shot_hero label {{ color: #fff; }}
+.shot-h {{ font-family: 'Segoe UI', Tahoma, sans-serif; color: #fff; }}
+.shot-h .t {{ font-size: 28px; font-weight: 900; line-height: 1.15; }} .shot-h .s {{ font-size: 15px; opacity: .95; margin: 4px 0 10px; }}
+.shot-steps {{ display: flex; gap: 8px; flex-wrap: wrap; margin: 2px 0 12px; }}
+.shot-steps span {{ background: rgba(255,255,255,.22); border: 1px solid rgba(255,255,255,.4); border-radius: 999px; padding: 4px 12px; font-size: 13px; font-weight: 800; color: #fff; }}
+.st-key-shot_hero [data-testid="stFileUploaderDropzone"] {{ background: rgba(255,255,255,.96); border: 3px dashed #e74c3c; border-radius: 18px; padding: 26px 18px; }}
+.st-key-shot_hero [data-testid="stFileUploaderDropzone"] * {{ color: #1b2733 !important; }}
+.st-key-shot_result {{ background: rgba(255,255,255,.96); border-radius: 18px; padding: 14px 14px 8px; margin-top: 10px; }}
+.st-key-shot_result, .st-key-shot_result p, .st-key-shot_result label {{ color: #1b2733; }}
+
 /* ---------- small screens ---------- */
-@media (max-width: 700px) {{
-  .wp .face {{ width: 44px; height: 44px; }} .wp-n {{ font-size: 11px; }} .wp-m {{ font-size: 9.5px; }} .wp-pts {{ font-size: 10.5px; padding: 1px 6px; }}
-  [class*="st-key-wp_grid"] [data-testid="stHorizontalBlock"] {{ gap: 4px !important; }}
-  .block-container {{ padding-left: .6rem; padding-right: .6rem; }}
-  .top-card {{ padding: 12px 14px; }} .top-card h1 {{ font-size: 1.5rem; }} .top-card .stats {{ text-align: left; }}
-  [class*="st-key-pitch"], [class*="st-key-bench"] {{ padding-left: 2px; padding-right: 2px; }}
-  [class*="st-key-pitch"] [data-testid="stHorizontalBlock"], [class*="st-key-bench"] [data-testid="stHorizontalBlock"] {{ flex-wrap: nowrap !important; gap: 2px !important; }}
-  [class*="st-key-pitch"] [data-testid="stColumn"], [class*="st-key-bench"] [data-testid="stColumn"] {{ min-width: 0 !important; width: auto !important; flex: 1 1 0 !important; }}
-  .pimg {{ width: 40px; height: 44px; }} .pimg img.shirt {{ width: 40px; }} .face {{ width: 46px; height: 46px; }}
-  .pname {{ font-size: 10px; padding: 1px 4px; }} .pstat {{ font-size: 9.5px; padding: 1px 3px; }} .popp {{ font-size: 9px; padding: 1px 3px; }}
-  .badge {{ min-width: 16px; height: 16px; font-size: 9px; right: -4px; }}
-  .st-key-nav button p, .st-key-nav label p {{ font-size: 14px; }} .st-key-nav button {{ padding: 6px 10px; }}
-  .empty-slot {{ min-height: 96px; }}
-}}
+@media (max-width: 700px) {{ {_SMALL} }}
 </style>
 """
 
@@ -384,3 +412,15 @@ DARK_CSS = """
 .stApp img, .stApp svg image, .stApp [data-testid="stImage"], .stApp .shirt, .stApp video { filter: invert(1) hue-rotate(180deg); }
 </style>
 """
+
+
+# "Phone mode": the small-screen rules applied whatever the real screen width is, plus bigger tap targets and tighter tiles.
+PHONE_CSS = "<style>" + _SMALL + """
+.tiles { grid-template-columns: repeat(2, 1fr) !important; gap: 8px !important; } .tile { padding: 9px 12px; } .tile .tv { font-size: 22px; } .tile .tl { font-size: 10.5px; }
+.stButton button { min-height: 46px; } .sec-h { flex-wrap: wrap; }
+.shot-h .t { font-size: 22px; } .shot-h .s { font-size: 13.5px; }
+.st-key-shot_hero { padding: 12px 8px 8px; border-radius: 18px; } .st-key-shot_result { padding: 10px 4px 6px; }
+.st-key-shot_hero [data-testid="stFileUploaderDropzone"] { padding: 18px 10px; }
+[data-testid="stHorizontalBlock"] { flex-wrap: wrap !important; }
+[data-testid="stColumn"] { min-width: 45% !important; }
+</style>"""

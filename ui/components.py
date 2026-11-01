@@ -59,8 +59,44 @@ def pretty_table(df, *, signed=(), row_class=None, decimals: int = 1) -> str:
     return f"<div class='ptw'><table class='ptable'><thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table></div>"
 
 
+def card_list(df, *, signed=(), row_class=None, decimals: int = 1) -> str:
+    """The same rows as pretty_table, but as a vertical list of cards (the first column is the title, the rest are small labelled values):
+    readable on a phone without sideways scrolling."""
+    import numbers
+    cols = list(df.columns)
+    rank_like = {"#", "rank", "pos", "gw", "gameweek", "position"}
+    ntitle = 2 if len(cols) > 2 and str(cols[0]).strip().lower() in rank_like else 1
+
+    def is_num(v):
+        return isinstance(v, numbers.Number) and not isinstance(v, bool)
+
+    cards = []
+    for r in df.to_dict("records"):
+        title = " · ".join(esc(r[c]) for c in cols[:ntitle] if r[c] not in (None, ""))
+        chips = []
+        for c in cols[ntitle:]:
+            v = r[c]
+            cls = ""
+            if v is None or (isinstance(v, float) and v != v):
+                txt = "—"
+            elif c in signed and is_num(v):
+                cls = "pos" if v > 0 else "neg" if v < 0 else ""
+                txt = f"{v:+.{decimals}f}" if isinstance(v, float) else f"{v:+d}"
+            elif isinstance(v, float):
+                txt = f"{v:.{decimals}f}"
+            else:
+                txt = esc(v)
+            chips.append(f"<div class='mk'><div class='ml'>{esc(c)}</div><div class='mv {cls}'>{txt}</div></div>")
+        rc = row_class(r) if row_class else ""
+        cards.append(f"<div class='mcard {rc or ''}'><div class='mt'>{title}</div><div class='mg'>{''.join(chips)}</div></div>")
+    return f"<div class='mlist'>{''.join(cards)}</div>"
+
+
 def show_table(df, **kw):
-    st.markdown(pretty_table(df, **kw), unsafe_allow_html=True)
+    if st.session_state.get("phone"):
+        st.markdown(card_list(df, **kw), unsafe_allow_html=True)
+    else:
+        st.markdown(pretty_table(df, **kw), unsafe_allow_html=True)
 
 
 # ---- shared "v2" building blocks: stat tiles, section headings, transfer rows ----------------------------------

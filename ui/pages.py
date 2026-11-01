@@ -39,6 +39,7 @@ def squad_page(out, players, horizon):
     ss, sq = st.session_state, st.session_state.squad
     pos_of = players["position"].to_dict()
     complete = len(sq.ids) == C.SQUAD_SIZE and not sq.vacancies
+    shot_page.panel(out, players)
 
     if complete:
         plan = plan_scores(players, horizon)
@@ -94,7 +95,6 @@ def squad_page(out, players, horizon):
         _moves_checklist(sq, players, out)
 
     extra_pages.share_panel(out, players, sq)
-    shot_page.panel(out, players)
 
     with st.expander("📋 Squad table (xP by gameweek)"):
         t = players.loc[sq.ids].copy()
@@ -530,9 +530,10 @@ def _filter_sort(df, query, sort_label, descending, limit=None):
 
 def _card_grid(df, ctx, show_pos=True, dim_fn=None, note_fn=None):
     images.warm(df["code"].tolist() if "code" in df else [])
-    cols = st.columns(4)
+    n = 2 if st.session_state.get("phone") else 4
+    cols = st.columns(n)
     for idx, p in enumerate(_rows(df)):
-        with cols[idx % 4]:
+        with cols[idx % n]:
             market_card(p, str(p["id"]), ctx, show_pos=show_pos, dim=bool(dim_fn and dim_fn(p)),
                         note=note_fn(p) if note_fn else "")
 

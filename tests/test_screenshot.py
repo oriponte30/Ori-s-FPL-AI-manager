@@ -105,3 +105,28 @@ def test_real_ocr_round_trip(pl):
         pytest.skip("no font to draw the test image")
     r = S.read_squad(S.read_boxes(_png(pl)), pl, {i: 1.0 for i in pl.index})
     assert r.complete and r.bench_read
+
+
+def test_phone_mode_card_list_replaces_the_table():
+    from ui.components import card_list, pretty_table
+    df = pd.DataFrame([{"#": 1, "Manager": "The AI", "GW8": 62, "Gap": 4.0}, {"#": 2, "Manager": "You", "GW8": 58, "Gap": -4.0}])
+    html = card_list(df, signed=("Gap",), row_class=lambda r: "me" if r["Manager"] == "You" else "")
+    assert html.count("class='mcard") == 2 and "1 · The AI" in html and "+4.0" in html and "-4.0" in html and "<table" not in html
+    assert "<table" in pretty_table(df)
+
+
+def test_phone_mode_is_switched_on_for_phones_and_import_banner_is_on_my_squad():
+    import os
+    from streamlit.testing.v1 import AppTest
+    import tests.fake_env as fake_env
+    t = AppTest.from_file(os.path.join(os.path.dirname(__file__), "run_fake_app.py"), default_timeout=180)
+    t.session_state["user"] = fake_env.TEST_USER
+    t.run()
+    assert not t.exception, t.exception
+    assert any("Import your team from a screenshot" in m.value for m in t.markdown)       # the banner is on My Squad
+    assert any(tg.label == "📱 Phone mode" for tg in t.toggle)
+    t.toggle(key="phone").set_value(True).run()
+    assert not t.exception, t.exception
+    t.session_state["page"] = "🏆 Beat the AI"
+    t.run()
+    assert not t.exception, t.exception

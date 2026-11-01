@@ -26,7 +26,7 @@ from core import auth as auth_core  # noqa: E402
 from ui import actions, ai_page, chip_editor, data, extra_pages, pages, planner_pages, session_cookie, shot_page  # noqa: E402
 from ui.auth_pages import account_panel, auth_gate, phone_nudge, recovery_notice  # noqa: E402
 from ui.components import header, wide_button  # noqa: E402
-from ui.styles import APP_CSS, DARK_CSS  # noqa: E402
+from ui.styles import APP_CSS, DARK_CSS, PHONE_CSS  # noqa: E402
 
 
 def deadline_text(out) -> str:
@@ -53,6 +53,7 @@ def sidebar(out, players):
     ss = st.session_state
     with st.sidebar:
         st.toggle("🌙 Dark mode", key="dark")
+        st.toggle("📱 Phone mode", key="phone", help="Lists instead of tables and a layout made for small screens. Switched on automatically on phones.")
         st.header("⚙️ Team settings")
         account_panel()
         if ss.sync_error:
@@ -90,6 +91,14 @@ def main():
     st.markdown(APP_CSS, unsafe_allow_html=True)
     if st.session_state.get("dark"):
         st.markdown(DARK_CSS, unsafe_allow_html=True)
+    if "phone" not in st.session_state:                # first visit: switch Phone mode on when the browser is a phone
+        try:
+            ua = str(st.context.headers.get("User-Agent", "")).lower()
+        except Exception:                                # noqa: BLE001
+            ua = ""
+        st.session_state.phone = any(k in ua for k in ("iphone", "android", "mobile", "ipod"))
+    if st.session_state.get("phone"):
+        st.markdown(PHONE_CSS, unsafe_allow_html=True)
     auth_core.init_db()
     actions.init_state()
     ss = st.session_state
@@ -118,7 +127,7 @@ def main():
         st.toast(msg, icon=icon)
 
     if ss.observe:                                  # looking at someone else's squad: view-only, no tabs, no sidebar
-        for k in ("league_pick", "league_manual", "season_tab", "league_cache", "wi_mode", "wi_q", "wi_gw_w"):
+        for k in ("phone", "dark", "league_pick", "league_manual", "season_tab", "league_cache", "wi_mode", "wi_q", "wi_gw_w"):
             if k in ss:
                 ss[k] = ss[k]                       # keep the widgets' values so "Return" lands where you left
         if ss.selected is not None and ss.selected in players.index:
