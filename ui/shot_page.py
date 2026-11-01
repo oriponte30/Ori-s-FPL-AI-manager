@@ -36,8 +36,10 @@ def panel(out, players, expanded: bool = False):
             return
         try:
             h, res = _read(f.getvalue(), players)
-        except ImportError:
-            st.error("The screenshot reader isn't installed on this server (it needs the `rapidocr-onnxruntime` package; see the README).")
+        except ImportError as e:
+            st.error("The screenshot reader couldn't start on this server. It needs the `rapidocr-onnxruntime` package (listed in requirements.txt) "
+                     "and, on Streamlit Cloud, the system library in packages.txt.")
+            st.code(f"{type(e).__name__}: {e}")
             return
         except Exception as e:                                    # a corrupt or unsupported image
             st.error(f"Couldn't read that image: {e}")
