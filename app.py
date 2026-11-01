@@ -23,7 +23,7 @@ from core import config as C  # noqa: E402
 from core.model import safe_xp  # noqa: E402
 from core.squad import Squad  # noqa: E402
 from core import auth as auth_core  # noqa: E402
-from ui import actions, ai_page, chip_editor, data, extra_pages, pages, planner_pages, session_cookie  # noqa: E402
+from ui import actions, ai_page, chip_editor, data, extra_pages, pages, planner_pages, session_cookie, shot_page  # noqa: E402
 from ui.auth_pages import account_panel, auth_gate, phone_nudge, recovery_notice  # noqa: E402
 from ui.components import header, wide_button  # noqa: E402
 from ui.styles import APP_CSS, DARK_CSS  # noqa: E402
@@ -171,6 +171,7 @@ def main():
                     "or build a brand-new one below, no FPL account needed. You can browse players meanwhile either way.")
         with c2:
             wide_button("🏗️ Build a team here", on_click=actions.start_draft_squad)
+        shot_page.panel(out, players, expanded=True)
     if ss.page not in labels:
         ss.page = labels[0]
     with st.container(key="nav"):

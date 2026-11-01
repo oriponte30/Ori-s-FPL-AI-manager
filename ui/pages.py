@@ -14,7 +14,7 @@ from core.model import safe_xp
 from core.model import plan_scores
 from core.squad import Squad
 
-from . import actions, data, extra_pages
+from . import actions, data, extra_pages, shot_page
 from .components import (move_row_html, breakdown_html, draw_squad, esc, face_html, show_table, insight_notes, market_card, rating_card, state_icon,
                          wide_button)
 
@@ -94,6 +94,7 @@ def squad_page(out, players, horizon):
         _moves_checklist(sq, players, out)
 
     extra_pages.share_panel(out, players, sq)
+    shot_page.panel(out, players)
 
     with st.expander("📋 Squad table (xP by gameweek)"):
         t = players.loc[sq.ids].copy()

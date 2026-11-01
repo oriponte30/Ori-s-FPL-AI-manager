@@ -24,7 +24,7 @@ DEFAULTS = dict(
     horizon=C.DEFAULT_HORIZON, half_life=C.DEFAULT_HALF_LIFE, min_value=96.0, db_limit=24, run_counter=0,
     gate_enabled=True, gate_horizon=C.GATE_HORIZON, gate_min_gain=C.GATE_MIN_GAIN, gate_flex=C.GATE_FLEX_BASE,
     user=None, auth_error=None, pending_cookie=None, session_token=None, is_draft=False, recovery_notice=None, reset_result=None,
-    otp_pending=None, phone_nudge_hidden=False, plan_loaded=False, plan_snapshot=None, dark=False, alert_error=None, observe=None, profile_ro=None, wi=None, chip_edit=None,
+    otp_pending=None, phone_nudge_hidden=False, plan_loaded=False, plan_snapshot=None, dark=False, alert_error=None, observe=None, profile_ro=None, wi=None, chip_edit=None, shot_res=None, shot_hash=None, shot_n=0,
 )
 
 
@@ -352,6 +352,24 @@ def start_draft_squad():
     flash("New squad started — £100.0m to spend. Click ➕ on the pitch, or let the AI draft it for you.", "🏗️")
 
 
+def apply_screenshot(bank_key: str):
+    """Make the squad read from a screenshot (ss.shot_res) the working squad."""
+    from core import screenshot
+    ss = st.session_state
+    res = ss.get("shot_res")
+    if res is None or not res.ids:
+        return
+    sq = screenshot.to_squad(res, players(), float(ss.get(bank_key, 0.0)), like=ss.squad)
+    ss.squad = sq
+    ss.loaded_id, ss.is_draft = None, True                      # a picture has no transfer history: treat it as a fresh squad
+    ss.ai_plan = ss.selected = ss.view = ss.mode = None
+    ss.shot_res = ss.shot_hash = None
+    ss.shot_n += 1                                              # clears the uploader
+    ss.page = PAGE_SQUAD
+    flash("Team imported from your screenshot." if res.complete else
+          f"{len(res.ids)} players imported — click ➕ on the pitch to add the rest.", "📸")
+
+
 def auto_build_squad(strategy: str = "Hybrid"):
     """One-click fill for a from-scratch squad: the AI drafts a full 15 within budget, keeping anything
     already picked by hand (locked, like a Wildcard that must also keep those players)."""
@@ -436,6 +454,8 @@ def close_market():
 
 def on_card_click(ctx: str, pid: int):
     ss = st.session_state
+    if ctx == "shot":                                         # the screenshot preview is just a picture
+        return
     if ctx in ("fhe", "wce"):                                 # a player on the Free Hit / Wildcard team: edit it like My Squad
         from . import chip_editor
         chip_editor.enter(ctx[:-1])
