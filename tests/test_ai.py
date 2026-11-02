@@ -433,3 +433,42 @@ def test_chart_helpers():
     from ui import charts
     assert charts._nice_max(127)[0] >= 127
     assert charts.color_for("The AI", 0) != charts.color_for("x (you)", 1)
+
+
+def test_ai_moves_lists_only_gameweeks_with_a_change():
+    from core import ai_moves
+    import pandas as pd
+    pl = pd.DataFrame({"position": ["GKP", "DEF", "DEF", "MID", "MID"], "web_name": list("ABCDE"), "now_cost": [5.0] * 5}, index=range(1, 6))
+
+    def rec(gw, ids, xi, cap, **kw):
+        info = {i: {"order": (n + 1 if i in xi else 12), "is_cap": i == cap, "is_vice": False} for n, i in enumerate(ids)}
+        return {"gw": gw, "ids": ids, "played_ids": ids, "info": info, "chip": None, "hit": 0, "transfers": [], **kw}
+    w1 = rec(1, [1, 2, 3, 4], [1, 2, 3, 4], 4)
+    w2 = rec(2, [1, 2, 3, 4], [1, 2, 3, 4], 4)                      # nothing changed
+    w3 = rec(3, [1, 2, 3, 5], [1, 2, 3, 5], 5, transfers=[[4, 5]], hit=0)
+    w4 = rec(4, [1, 2, 3, 5], [1, 2, 3, 5], 3, chip="BB")           # new captain + chip
+    weeks = {1: w1, 2: w2, 3: w3, 4: w4}
+    mv = ai_moves.all_moves(weeks, {3: {"autosubs": [(2, 3)]}}, pl)
+    assert [m["gw"] for m in mv] == [4, 3]                           # GW2 had no move
+    assert mv[1]["transfers"] == [(4, 5)] and mv[1]["autosubs"] == [(2, 3)]
+    assert mv[0]["chip"] == "BB" and mv[0]["captain"] == (5, 3)
+
+
+def test_everyone_section_compares_with_the_average_and_top_score():
+    from streamlit.testing.v1 import AppTest
+
+    def app():
+        import pandas as pd
+        from types import SimpleNamespace
+        from ui import ai_page
+        ev = pd.DataFrame({"id": [7, 8], "average_entry_score": [41, 50], "highest_score": [118, 120]})
+        out = SimpleNamespace(events=ev, finished=[7, 8])
+        weeks = {7: {}, 8: {}}
+        results = {7: {"net": 52}, 8: {"net": 44}}
+        ai_page._everyone_section(out, weeks, results, None)
+
+    t = AppTest.from_function(app, default_timeout=60)
+    t.run()
+    assert not t.exception, t.exception
+    html = " ".join(m.value for m in t.markdown)
+    assert "The AI vs every FPL manager" in html and "+5" in html and "1 / 2" in html and "Top score" in html

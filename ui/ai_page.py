@@ -8,9 +8,10 @@ from __future__ import annotations
 import time
 from datetime import datetime, timezone
 
+import pandas as pd
 import streamlit as st
 
-from core import ai_live, ai_manager, auth, team
+from core import ai_live, ai_manager, ai_moves, auth, team
 from core import config as C
 
 from . import data, extra_pages
@@ -154,6 +155,40 @@ def _standings(out, weeks, results, cur, live_net, me):
                + (" The latest gameweek is still in progress." if live_known and cur not in out.finished else ""))
 
 
+# ---- the AI against every manager -------------------------------------------------------------------------------------
+def _everyone_section(out, weeks, results, cur):
+    """The AI's score each finished gameweek next to the average and the highest score of ALL managers in the game (public numbers).
+    FPL doesn't publish every team's points, so an exact rank among millions can't be worked out; the average and the top score can."""
+    ev = out.events
+    if "average_entry_score" not in ev.columns:
+        return
+    ev = ev.set_index("id")
+    start = min(weeks)
+    rows = []
+    for g in sorted(results):
+        if g < start or g == cur or g not in out.finished or g not in ev.index:
+            continue
+        avg = ev.at[g, "average_entry_score"]
+        if avg is None or pd.isna(avg) or float(avg) <= 0:
+            continue
+        top = ev.at[g, "highest_score"] if "highest_score" in ev.columns else None
+        rows.append((g, int(results[g]["net"]), float(avg), None if top is None or pd.isna(top) else float(top)))
+    if not rows:
+        return
+    ai, avg = sum(r[1] for r in rows), sum(r[2] for r in rows)
+    beat = sum(1 for r in rows if r[1] > r[2])
+    section_head("🌍", "The AI vs every FPL manager", f"GW{start} on · the average and the best of the whole game")
+    stat_tiles([("Vs the average manager", f"{ai - avg:+.0f}", f"AI {ai} · average {avg:.0f}", "good" if ai >= avg else "bad"),
+                ("Weeks above average", f"{beat} / {len(rows)}", "gameweeks the AI out-scored the average", "gold"),
+                ("Best week", str(max(r[1] for r in rows)), "the AI's top gameweek", "blue")])
+    series = ["The AI", "Average manager"] + (["Top score"] if all(r[3] is not None for r in rows) else [])
+    cols = ["#4cc9f0", "#fbbf24", "#a78bfa"][:len(series)]
+    charts.bar_chart([(f"GW{g}", [a, round(av), *([round(t)] if len(series) == 3 else [])]) for g, a, av, t in rows], series, cols,
+                     "Gameweek scores", "the AI against the average and the highest-scoring manager of every gameweek")
+    st.caption("FPL doesn't publish the points of every single team, so the AI can't be ranked against each manager one by one. "
+               "The average and the top score of every gameweek are public, which makes them the fair yardstick.")
+
+
 # ---- live section -----------------------------------------------------------------------------------------------------
 def _live_section(out, players, weeks, results, cur):
     """The AI's squad for gameweek `cur` with every player's points. Returns the AI's net points for it (or None)."""
@@ -235,6 +270,56 @@ def _next_section(players, weeks, cur):
                "the deadline as team news arrives.")
 
 
+def _moves_section(out, players, weeks, results, cur):
+    """Every gameweek where the AI did something: transfers, a chip, a hit, lineup swaps, a new captain, automatic subs."""
+    moves = ai_moves.all_moves(weeks, results, players)
+    section_head("🔁", "The AI's moves", "only gameweeks where it changed something")
+    if not moves:
+        st.markdown("<div class='ai-note'>No moves yet. The AI hasn't made a transfer, played a chip, changed its lineup or had an automatic "
+                    "substitution. Each one appears here the moment it happens.</div>", unsafe_allow_html=True)
+        return
+    from .planner_pages import _CHIP_CSS, _changes_html
+    st.markdown(_CHIP_CSS, unsafe_allow_html=True)
+    for m in moves:
+        gw = m["gw"]
+        planned = cur is None or gw > cur                    # the deadline hasn't passed: the squad can still change
+        bits = []
+        if m["chip"]:
+            bits.append(f"<span class='mv-chip'>{esc(C.CHIP_NAMES.get(m['chip'], m['chip']))}</span>")
+        if m["transfers"]:
+            bits.append(f"{len(m['transfers'])} transfer{'s' if len(m['transfers']) != 1 else ''}")
+        if m["hit"]:
+            bits.append(f"<span class='mv-hit'>−{m['hit']} hit</span>")
+        if m["autosubs"]:
+            bits.append(f"{len(m['autosubs'])} auto-sub{'s' if len(m['autosubs']) != 1 else ''}")
+        if m["to_xi"] or m["to_bench"]:
+            bits.append("lineup change")
+        if m["captain"]:
+            bits.append("new captain")
+        head = f"<div class='mv-h'><b>GW{gw}</b>" + ("<span class='mv-plan'>planned · can still change</span>" if planned else "") + \
+               "<span class='mv-bits'>" + " · ".join(bits) + "</span></div>"
+        body = []
+        if m["transfers"]:
+            body.append("<div class='mv-k'>Transfers</div>" + _changes_html(m["transfers"], players, {}))
+        if m["one_week"]:
+            body.append("<div class='mv-k'>Free Hit team (this week only)</div>" + _changes_html(m["one_week"], players, {}))
+        nm = lambda i: esc(players.at[i, "web_name"]) if i in players.index else "?"          # noqa: E731
+        lines = []
+        for a, b in zip(m["to_bench"], m["to_xi"]):
+            lines.append(f"<div class='mv-l'>↔ <b>{nm(b)}</b> starts, <b>{nm(a)}</b> to the bench</div>")
+        for i in m["to_xi"][len(m["to_bench"]):]:
+            lines.append(f"<div class='mv-l'>⬆️ <b>{nm(i)}</b> moves into the XI</div>")
+        for i in m["to_bench"][len(m["to_xi"]):]:
+            lines.append(f"<div class='mv-l'>⬇️ <b>{nm(i)}</b> moves to the bench</div>")
+        if m["captain"]:
+            lines.append(f"<div class='mv-l'>👑 Armband: <b>{nm(m['captain'][0])}</b> ➜ <b>{nm(m['captain'][1])}</b></div>")
+        for a, b in m["autosubs"]:
+            lines.append(f"<div class='mv-l'>🔄 Auto-sub: <b>{nm(b)}</b> came on for <b>{nm(a)}</b></div>")
+        if lines:
+            body.append("<div class='mv-k'>Lineup</div>" + "".join(lines))
+        st.markdown(f"<div class='mv-card {'plan' if planned else ''}'>{head}{''.join(body)}</div>", unsafe_allow_html=True)
+
+
 def _history(players, weeks, results, cur):
     past = sorted((g for g in results if g != cur), reverse=True)
     if not past:
@@ -278,6 +363,8 @@ def ai_page(out, players):
     else:
         st.info(f"The AI's first gameweek is GW{min(weeks)}. Its squad is locked at the deadline and live points start then.")
         _standings(out, weeks, results, None, None, me)
+    _everyone_section(out, weeks, results, cur)
+    _moves_section(out, players, weeks, results, cur)
     _next_section(players, weeks, cur)
     _history(players, weeks, results, cur)
     if results:

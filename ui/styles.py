@@ -438,6 +438,16 @@ table.cmp td.win {{ background: rgba(46,204,113,.22); color: #14532d; font-weigh
 [class*="st-key-card_prow_"]:hover .prow {{ border-color: #e74c3c; box-shadow: 0 6px 18px rgba(231,76,60,.22); transform: translateY(-1px); }}
 .prows-h {{ font: 800 11.5px 'Segoe UI', sans-serif; letter-spacing: .8px; text-transform: uppercase; color: #6b7a89; margin: 10px 2px 2px; }}
 
+.mv-card {{ background: rgba(255,255,255,.95); border: 1px solid #e3e8ee; border-left: 6px solid #4cc9f0; border-radius: 18px; padding: 12px 16px 10px; margin: 0 0 12px; box-shadow: 0 4px 14px rgba(0,0,0,.07); font-family: 'Segoe UI', Tahoma, sans-serif; }}
+.mv-card.plan {{ border-left-color: #fbbf24; border-style: dashed; border-left-style: solid; }}
+.mv-h {{ display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 17px; color: #1b2733; }} .mv-h b {{ font-weight: 900; font-size: 20px; }}
+.mv-bits {{ color: #6b7a89; font-size: 13.5px; font-weight: 700; }}
+.mv-plan {{ background: #fff4d6; color: #8a5a00; border-radius: 999px; padding: 2px 10px; font-size: 11.5px; font-weight: 800; }}
+.mv-chip {{ background: linear-gradient(90deg, #f0a500, #ffcc4d); color: #3b2a00; border-radius: 999px; padding: 2px 10px; font-weight: 900; }}
+.mv-hit {{ color: #c0392b; font-weight: 900; }}
+.mv-k {{ font: 800 11.5px 'Segoe UI', sans-serif; letter-spacing: .8px; text-transform: uppercase; color: #6b7a89; margin: 10px 0 4px; }}
+.mv-l {{ background: #f4f7fb; border-radius: 12px; padding: 7px 12px; margin: 4px 0; font-size: 14.5px; color: #1b2733; }}
+
 /* ---------- small screens ---------- */
 @media (max-width: 700px) {{ {_SMALL} }}
 </style>
