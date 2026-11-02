@@ -11,16 +11,26 @@ import pandas as pd
 from . import scoring
 
 
-def team_status(fixtures, gw: int) -> dict:
+MATCH_MINUTES = 135                                   # kick-off + 90' + half time + stoppage: after this a match counts as over even if the API is late
+
+
+def team_status(fixtures, gw: int, now=None) -> dict:
     """{team id: 'done' | 'live' | 'upcoming'} for a gameweek. Teams without a fixture are absent (a blank gameweek).
     'live' also covers a double gameweek with one match played and one to come."""
     if fixtures is None or len(fixtures) == 0:
         return {}
     f = fixtures[fixtures["event"] == int(gw)]
+    now = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz="UTC")
+    if now.tzinfo is None:
+        now = now.tz_localize("UTC")
     per: dict = {}
     for r in f.itertuples():
-        started = bool(r.finished) or (pd.notna(r.team_h_score) and pd.notna(r.team_a_score))
-        state = "done" if bool(r.finished) else "live" if started else "upcoming"
+        ko = pd.to_datetime(getattr(r, "kickoff_time", None), utc=True, errors="coerce")
+        over = bool(r.finished) or bool(getattr(r, "finished_provisional", False)) \
+            or (pd.notna(ko) and now - ko > pd.Timedelta(minutes=MATCH_MINUTES))
+        started = over or bool(getattr(r, "started", False)) or (pd.notna(r.team_h_score) and pd.notna(r.team_a_score)) \
+            or (pd.notna(ko) and ko <= now)
+        state = "done" if over else "live" if started else "upcoming"
         for t in (int(r.team_h), int(r.team_a)):
             per.setdefault(t, []).append(state)
     out = {}
@@ -88,3 +98,10 @@ def player_text(pid: int, res: dict) -> tuple:
     if row["role"] == "bench" and not subbed_in:
         cls += " pts-bench"
     return label, cls
+
+
+def still_to_play(res: dict, info: dict | None = None) -> tuple[int, int]:
+    """(starters yet to play, starters playing right now). A starter whose match is over (even without minutes) is not waiting."""
+    xi = [r["id"] for r in res["players"] if r["role"] == "xi"]
+    st = res["states"]
+    return sum(1 for i in xi if st.get(i) == "upcoming"), sum(1 for i in xi if st.get(i) == "playing")

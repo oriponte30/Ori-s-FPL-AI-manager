@@ -413,3 +413,23 @@ def test_team_status_handles_double_gameweeks():
     st_ = ai_live.team_status(fx, 8)
     assert st_[1] == "live" and st_[2] == "done" and st_[3] == "upcoming" and st_[4] == "live"
     assert ai_live.team_status(fx, 9) == {}
+
+
+def test_still_to_play_counts_only_starters_who_have_not_kicked_off():
+    import pandas as pd
+    from core import ai_live
+    f = pd.DataFrame([
+        dict(event=9, team_h=1, team_a=2, finished=False, team_h_score=1.0, team_a_score=0.0, kickoff_time="2026-11-01T10:00:00Z"),  # long over
+        dict(event=9, team_h=3, team_a=4, finished=False, team_h_score=float("nan"), team_a_score=float("nan"), kickoff_time="2099-01-01T10:00:00Z"),
+        dict(event=9, team_h=5, team_a=6, finished=False, team_h_score=0.0, team_a_score=0.0, kickoff_time="2026-11-02T10:00:00Z")])
+    st = ai_live.team_status(f, 9, now="2026-11-02T10:30:00Z")
+    assert st[1] == st[2] == "done" and st[3] == st[4] == "upcoming" and st[5] == st[6] == "live"
+    res = {"players": [{"id": i, "role": "xi"} for i in range(1, 6)],
+           "states": {1: "played", 2: "dnp", 3: "upcoming", 4: "upcoming", 5: "playing"}}
+    assert ai_live.still_to_play(res) == (2, 1)
+
+
+def test_chart_helpers():
+    from ui import charts
+    assert charts._nice_max(127)[0] >= 127
+    assert charts.color_for("The AI", 0) != charts.color_for("x (you)", 1)

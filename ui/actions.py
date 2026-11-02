@@ -470,7 +470,7 @@ def on_card_click(ctx: str, pid: int):
         else:
             flash(msg, "❌")
         return
-    ss.profile_ro = "⬅️ Back to the time machine" if ctx == "wi" else None
+    ss.profile_ro = ("⬅️ Back to the time machine" if ctx == "wi" else "⬅️ Back to Beat the AI" if ctx.startswith("ai") else None)
     ss.selected = int(pid)
 
 

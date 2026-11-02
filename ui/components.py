@@ -267,6 +267,26 @@ def market_card(p: dict, key: str, ctx: str, *, show_pos: bool = False, dim: boo
                   help=f"{p['full_name']} · open profile")
 
 
+def player_rows(players, items: list, ctx: str = "airow") -> None:
+    """Modern list rows with a photo for each player; tapping a row opens his profile (like a card on the pitch).
+    items: dicts with pid (int) and optionally name, sub (small line, html allowed), pill ('' | 'C' | 'V' | text), pill_cls, big, bigsub, tone ('hi'|'neg'|''), cls ('bench'|'sub'|'out'|'')."""
+    with st.container(key=f"prows_{ctx}"):
+        for it in items:
+            pid = int(it["pid"])
+            if pid not in players.index:
+                continue
+            p = players.loc[pid]
+            badge = "".join(f"<span class='pb {c}'>{esc(t)}</span>" for t, c in it.get("badges", []))
+            sub = it.get("sub", f"<b>{esc(p['team_short'])}</b> · {esc(p['position'])}")
+            with st.container(key=f"card_prow_{ctx}_{pid}"):
+                st.markdown(f"<div class='prow {it.get('cls', '')}'>{face_html(p)}<div><div class='pn'>{esc(p['web_name'])}{badge}</div>"
+                            f"<div class='ps'>{sub}</div></div>"
+                            f"<div class='pv {it.get('tone', '')}'><b>{esc(it.get('big', ''))}</b><span>{esc(it.get('bigsub', ''))}</span></div></div>",
+                            unsafe_allow_html=True)
+                st.button("open", key=f"cbtn_prow_{ctx}_{pid}", on_click=actions.on_card_click, args=(ctx, pid),
+                          help=f"{p['full_name']} · open profile")
+
+
 # ---- pitch ---------------------------------------------------------------------------------------------------
 def _row(cards, n_slots: int = 5):
     """Centre a row of cards using spacer columns so every card has the same width."""

@@ -8,14 +8,14 @@ from __future__ import annotations
 import time
 from datetime import datetime, timezone
 
-import pandas as pd
 import streamlit as st
 
 from core import ai_live, ai_manager, auth, team
 from core import config as C
 
 from . import data, extra_pages
-from .components import draw_readonly_squad, section_head, show_table, stat_tiles
+from . import charts
+from .components import draw_readonly_squad, esc, player_rows, section_head, stat_tiles
 
 POS_ORDER = {"GKP": 0, "DEF": 1, "MID": 2, "FWD": 3}
 
@@ -30,16 +30,40 @@ def _label(players, pid, info=None) -> str:
     return f"{p['web_name']}{tag}"
 
 
-def _squad_table(players, rec) -> pd.DataFrame:
-    rows = []
-    for pid in rec["played_ids"]:
+def _squad_rows(players, rec, ctx):
+    items = []
+    for pid in sorted(rec["played_ids"], key=lambda i: rec["info"][i]["order"]):
         v = rec["info"][pid]
         p = players.loc[pid]
-        rows.append({"Slot": "XI" if v["order"] <= 11 else f"Bench {v['order'] - 11}", "Pos": p["position"],
-                     "Player": _label(players, pid, v), "Club": p["team_short"], "Price £m": float(p["now_cost"]),
-                     "xP next GW": round(float(p["xp"]), 1), "_o": v["order"]})
-    df = pd.DataFrame(rows).sort_values("_o")
-    return df.drop(columns="_o").reset_index(drop=True)
+        badges = [("C", "")] if v.get("is_cap") else [("V", "v")] if v.get("is_vice") else []
+        items.append({"pid": pid, "badges": badges, "cls": "" if v["order"] <= 11 else "bench",
+                      "sub": f"<b>{esc(p['team_short'])}</b> · {esc(p['position'])} · £{float(p['now_cost']):.1f}m · "
+                             + ("XI" if v["order"] <= 11 else f"bench {v['order'] - 11}"),
+                      "big": f"{float(p['xp']):.1f}", "bigsub": "xP next GW"})
+    player_rows(players, items, ctx)
+
+
+def _result_rows(players, r, gw):
+    """One finished gameweek: every player with his points (captain ×2, auto-subs marked)."""
+    subs_in = {b for _, b in r["autosubs"]}
+    subs_out = {a for a, _ in r["autosubs"]}
+    items = []
+    for x in sorted(r["players"], key=lambda x: (x["role"] != "xi", -x["pts"] * x["mult"])):
+        pid = x["id"]
+        if pid not in players.index:
+            continue
+        badges = []
+        if x["mult"] > 1:
+            badges.append(("C", ""))
+        if pid in subs_in:
+            badges.append(("↔ IN", "g"))
+        if pid in subs_out:
+            badges.append(("↔ OUT", "r"))
+        shown = x["pts"] * max(x["mult"], 1)
+        items.append({"pid": pid, "badges": badges, "cls": "sub" if pid in subs_in else "out" if pid in subs_out else "bench" if x["role"] != "xi" else "",
+                      "big": str(shown), "bigsub": (f"{x['pts']} × {x['mult']}" if x["mult"] > 1 else "pts"),
+                      "tone": "neg" if shown < 0 else "hi" if shown >= 8 else ""})
+    player_rows(players, items, f"aigw{gw}")
 
 
 # ---- which gameweek is being played ------------------------------------------------------------------------------------
@@ -90,35 +114,42 @@ def _standings(out, weeks, results, cur, live_net, me):
     if not gws:
         st.info(f"The comparison starts with GW{start_gw}, the AI's first gameweek. It appears here once that gameweek has begun.")
         return
-    table = pd.DataFrame([{"Manager": r["Manager"], "Total": r["_tot"],
-                           f"GW{cur}" if live_known else "Last GW": r["_live"] if live_known else None,
-                           "Best GW": r["_best"], "_me": r["_me"]} for r in rows])
-    table = table.sort_values("Total", ascending=False).reset_index(drop=True)
-    for c in table.columns:                                 # whole numbers, with a dash where a manager has no points yet
-        if c not in ("Manager", "_me"):
-            table[c] = pd.Series([None if pd.isna(v) else int(v) for v in table[c]], dtype=object)
-    table.insert(0, "#", range(1, len(table) + 1))
+    ordered = sorted(rows, key=lambda r: -r["_tot"])
+    top = max((r["_tot"] for r in ordered), default=1) or 1
     last = gws[-1]
     section_head("📊", "You vs the AI", f"GW{start_gw}" + (f" to GW{last}" if last != start_gw else "") + " · the AI's first gameweek is GW"
                  + str(start_gw))
-    show_table(table.drop(columns="_me"), row_class=lambda r: "ai" if "The AI" in str(r["Manager"])
-               else "me" if "(you)" in str(r["Manager"]) else "")
+    lb = []
+    for n, r in enumerate(ordered, 1):
+        kind = "ai" if "The AI" in r["Manager"] else "me" if r["_me"] else ""
+        medal = {1: "🥇", 2: "🥈", 3: "🥉"}.get(n, str(n))
+        live = f"GW{cur}: {int(r['_live'])}" if live_known and r["_live"] is not None else "GW" + str(cur) + ": —" if live_known else ""
+        lb.append(f"<div class='lb-r {kind}'><div class='lb-rk'>{medal}</div><div><div class='lb-n'>{esc(r['Manager'])}</div>"
+                  f"<div class='lb-bar'><div style='width:{max(4, r['_tot'] / top * 100):.0f}%'></div></div></div>"
+                  f"<div class='lb-t'><b>{int(r['_tot'])}</b><span>{esc(live)}{' · ' if live else ''}best {int(r['_best'])}</span></div></div>")
+    st.markdown("<div class='lb'>" + "".join(lb) + "</div>", unsafe_allow_html=True)
     mine = next((r for r in rows if r["_me"]), None)
     ai_total = rows[0]["_tot"]
     if mine:
         diff = mine["_tot"] - ai_total
         if diff > 0:
-            st.success(f"You're {diff} points ahead of the AI. 🎉")
+            st.markdown(f"<div class='aiv win'>🎉 You're {diff} points ahead of the AI.</div>", unsafe_allow_html=True)
         elif diff < 0:
-            st.error(f"The AI leads you by {-diff} points.")
+            st.markdown(f"<div class='aiv lose'>🤖 The AI leads you by {-diff} points. Time to catch up.</div>", unsafe_allow_html=True)
         else:
-            st.info("Level with the AI.")
+            st.markdown("<div class='aiv tie'>⚖️ Level with the AI.</div>", unsafe_allow_html=True)
     elif me is not None:
         st.caption(f"Link your real FPL team (account panel) to join the table. Your points from GW{start_gw} onward are compared.")
-    if len(gws) >= 2:                                       # a line needs at least two points
-        chart = pd.DataFrame({k: v for k, v in series.items() if k == "The AI" or "(you)" in k},
-                             index=[f"GW{g}" for g in gws]).cumsum()
-        st.line_chart(chart)
+    if gws:
+        cum = {}
+        for k, v in series.items():
+            if k == "The AI" or "(you)" in k:
+                tot, acc = 0, []
+                for x in v:
+                    tot += x
+                    acc.append(tot)
+                cum[k] = acc
+        charts.line_chart(cum, [f"GW{g}" for g in gws], "Points race", "cumulative points from the AI's first gameweek")
     st.caption(f"Everyone is scored on real FPL points minus transfer hits, only for gameweeks the AI has played (GW{start_gw} on)."
                + (" The latest gameweek is still in progress." if live_known and cur not in out.finished else ""))
 
@@ -139,9 +170,7 @@ def _live_section(out, players, weeks, results, cur):
     net = res["net"] if res else (int(stored["net"]) if stored else None)
     done = [g for g in results if g != cur and g >= min(weeks)]
     season = sum(int(results[g]["net"]) for g in done) + (net or 0)
-    pending = 0 if res is None else sum(1 for r in res["players"] if r["role"] == "xi" and res["states"].get(r["id"]) in ("upcoming", "playing"))
-    if res is not None and finished:
-        pending = 0
+    waiting, playing = (0, 0) if res is None else ai_live.still_to_play(res)
     pill = ("<span class='live-pill final'><i></i>Final</span>" if finished else "<span class='live-pill'><i></i>Live</span>")
     section_head("🤖", f"The AI's team · GW{cur}")
     st.markdown(pill + f" <span style='color:#6b7a89;font-size:13px'>updated {datetime.now().strftime('%H:%M')}"
@@ -158,7 +187,12 @@ def _live_section(out, players, weeks, results, cur):
         if best and best["pts"] * best["mult"] > 0 and best["id"] in players.index:
             tiles.append(("Top scorer", players.at[best["id"], "web_name"], f"{best['pts'] * best['mult']} pts"
                           + (" (captain)" if best["mult"] > 1 else ""), "blue"))
-        tiles.append(("Still to play" if pending else "Players done", str(pending) if pending else "All", "of the starting XI" if pending else "", ""))
+        if waiting:
+            tiles.append(("Still to play", str(waiting), "starters yet to kick off" + (f" · {playing} playing now" if playing else ""), ""))
+        elif playing:
+            tiles.append(("Playing now", str(playing), "starters on the pitch", ""))
+        else:
+            tiles.append(("Starters done", "All 11", "every starter's match is over", "good"))
     chip = rec.get("chip")
     if chip:
         tiles.append(("Chip played", C.CHIP_NAMES.get(chip, chip), "", "gold"))
@@ -194,8 +228,8 @@ def _next_section(players, weeks, cur):
     draw_readonly_squad(nxt["info"], players)
     st.markdown("<div class='legend'>Cards show £ price · xP = expected points next gameweek · C/V captain/vice. "
                 "A Free Hit squad is the one-week team that is actually played.</div>", unsafe_allow_html=True)
-    with st.expander("📋 Squad table"):
-        show_table(_squad_table(players, nxt))
+    with st.expander("📋 Squad list (tap a player for his profile)"):
+        _squad_rows(players, nxt, "ainext")
     st.markdown(nxt["reason"])
     st.caption("Chips still available this half-season: " + (", ".join(left) or "none") + ". The squad can still change until "
                "the deadline as team news arrives.")
@@ -218,8 +252,7 @@ def _history(players, weeks, results, cur):
                 st.write(f"Auto-sub: {players.at[a, 'web_name']} → {players.at[b, 'web_name']}")
             if rec:
                 st.markdown(rec["reason"])
-            show_table(pd.DataFrame([{"Player": players.at[x["id"], "web_name"], "Pts": x["pts"], "×": x["mult"],
-                                      "Role": x["role"]} for x in r["players"] if x["id"] in players.index]))
+            _result_rows(players, r, g)
 
 
 def ai_page(out, players):

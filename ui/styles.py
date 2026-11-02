@@ -396,6 +396,48 @@ table.cmp td.win {{ background: rgba(46,204,113,.22); color: #14532d; font-weigh
 .st-key-shot_result {{ background: rgba(255,255,255,.96); border-radius: 18px; padding: 14px 14px 8px; margin-top: 10px; }}
 .st-key-shot_result, .st-key-shot_result p, .st-key-shot_result label {{ color: #1b2733; }}
 
+/* ---------- Beat the AI: dark charts, leaderboard, player rows ---------- */
+.chart-card {{ background: linear-gradient(145deg, #0b1220 0%, #121c33 55%, #1a2748 100%); border: 1px solid rgba(255,255,255,.08); border-radius: 22px; padding: 16px 18px 10px;
+  box-shadow: 0 12px 32px rgba(8,14,30,.35); margin: 8px 0 14px; font-family: 'Segoe UI', Tahoma, sans-serif; }}
+.chart-card .ch-t {{ color: #f1f5ff; font-size: 18px; font-weight: 800; }} .chart-card .ch-s {{ color: #8b9ab8; font-size: 13px; margin-top: 1px; }}
+.chart-card .lgds {{ display: flex; gap: 8px 18px; flex-wrap: wrap; margin: 8px 0 4px; }}
+.chart-card .lgd {{ color: #dbe5fb; font-size: 13.5px; font-weight: 700; display: inline-flex; align-items: center; gap: 7px; }}
+.chart-card .lgd i {{ width: 11px; height: 11px; border-radius: 50%; display: inline-block; }}
+.csvg {{ width: 100%; height: auto; display: block; }}
+.csvg .cg {{ stroke: rgba(255,255,255,.09); stroke-width: 1; stroke-dasharray: 3 5; }}
+.csvg .cy, .csvg .cx {{ fill: #8b9ab8; font: 600 12.5px 'Segoe UI', sans-serif; }}
+.csvg .cv {{ fill: #0b1220; font: 800 13px 'Segoe UI', sans-serif; }} .csvg .cv2 {{ fill: #e6edf7; font: 800 13px 'Segoe UI', sans-serif; }}
+
+.lb {{ display: flex; flex-direction: column; gap: 9px; margin: 6px 0 12px; font-family: 'Segoe UI', Tahoma, sans-serif; }}
+.lb-r {{ display: grid; grid-template-columns: 40px 1fr auto; align-items: center; gap: 12px; background: rgba(255,255,255,.95); border: 1px solid #e3e8ee; border-radius: 16px;
+  padding: 10px 14px; box-shadow: 0 3px 12px rgba(0,0,0,.06); }}
+.lb-r.ai {{ border-color: #bfe3f7; background: linear-gradient(90deg, rgba(76,201,240,.18), rgba(255,255,255,.95) 60%); }}
+.lb-r.me {{ border-color: #ffc7cf; background: linear-gradient(90deg, rgba(255,107,129,.18), rgba(255,255,255,.95) 60%); }}
+.lb-rk {{ width: 36px; height: 36px; border-radius: 50%; background: #eef2f7; color: #34495e; font-weight: 900; display: flex; align-items: center; justify-content: center; font-size: 16px; }}
+.lb-r.ai .lb-rk {{ background: #4cc9f0; color: #06223a; }} .lb-r.me .lb-rk {{ background: #ff6b81; color: #fff; }}
+.lb-n {{ font-weight: 800; font-size: 16px; color: #1b2733; overflow-wrap: anywhere; }}
+.lb-bar {{ height: 7px; border-radius: 4px; background: #e8edf3; margin-top: 6px; overflow: hidden; }} .lb-bar > div {{ height: 100%; border-radius: 4px; background: linear-gradient(90deg, #8fa3b8, #b8c6d6); }}
+.lb-r.ai .lb-bar > div {{ background: linear-gradient(90deg, #4cc9f0, #3a8dde); }} .lb-r.me .lb-bar > div {{ background: linear-gradient(90deg, #ff6b81, #ff9a6b); }}
+.lb-t {{ text-align: right; }} .lb-t b {{ font-size: 24px; font-weight: 900; color: #1b2733; font-variant-numeric: tabular-nums; line-height: 1; }}
+.lb-t span {{ display: block; font-size: 11.5px; color: #6b7a89; font-weight: 700; margin-top: 2px; }}
+.aiv {{ border-radius: 16px; padding: 12px 16px; font: 800 15.5px 'Segoe UI', sans-serif; margin: 4px 0 10px; color: #fff; }}
+.aiv.win {{ background: linear-gradient(90deg, #1e8449, #2ecc71); }} .aiv.lose {{ background: linear-gradient(90deg, #2d6cdf, #4cc9f0); }} .aiv.tie {{ background: linear-gradient(90deg, #7f8c8d, #b2bec3); }}
+
+.prows {{ display: flex; flex-direction: column; gap: 8px; margin: 6px 0 12px; }}
+.prow {{ pointer-events: none; display: grid; grid-template-columns: 52px 1fr auto; align-items: center; gap: 12px; background: rgba(255,255,255,.95); border: 1px solid #e3e8ee;
+  border-left: 5px solid #2ecc71; border-radius: 16px; padding: 8px 14px 8px 10px; box-shadow: 0 3px 10px rgba(0,0,0,.06); font-family: 'Segoe UI', Tahoma, sans-serif; transition: all .15s ease; }}
+.prow.bench {{ border-left-color: #b2bec3; background: rgba(245,247,250,.95); }} .prow.sub {{ border-left-color: #3498db; }} .prow.out {{ border-left-color: #e74c3c; }}
+.prow .face {{ width: 46px; height: 46px; }}
+.prow .pn {{ font-weight: 800; font-size: 16px; color: #1b2733; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }}
+.prow .pb {{ font-size: 10.5px; font-weight: 900; background: #1b2733; color: #fff; border-radius: 999px; padding: 1px 7px; }} .prow .pb.v {{ background: #6b7a89; }}
+.prow .pb.g {{ background: #27ae60; }} .prow .pb.r {{ background: #e74c3c; }}
+.prow .ps {{ font-size: 12.5px; color: #6b7a89; margin-top: 1px; }} .prow .ps b {{ color: #34495e; }}
+.prow .pv {{ text-align: right; }} .prow .pv b {{ font-size: 24px; font-weight: 900; color: #1b2733; font-variant-numeric: tabular-nums; line-height: 1; }}
+.prow .pv.hi b {{ color: #1e8449; }} .prow .pv.neg b {{ color: #c0392b; }} .prow .pv span {{ display: block; font-size: 11.5px; color: #6b7a89; font-weight: 700; }}
+[class*="st-key-card_prow_"] {{ position: relative; gap: 0 !important; }}
+[class*="st-key-card_prow_"]:hover .prow {{ border-color: #e74c3c; box-shadow: 0 6px 18px rgba(231,76,60,.22); transform: translateY(-1px); }}
+.prows-h {{ font: 800 11.5px 'Segoe UI', sans-serif; letter-spacing: .8px; text-transform: uppercase; color: #6b7a89; margin: 10px 2px 2px; }}
+
 /* ---------- small screens ---------- */
 @media (max-width: 700px) {{ {_SMALL} }}
 </style>
@@ -409,7 +451,7 @@ PITCH_LINES = ("<div class='pitch-lines'><div class='pl-half'></div><div class='
 DARK_CSS = """
 <style>
 .stApp { filter: invert(0.92) hue-rotate(180deg); }
-.stApp img, .stApp svg image, .stApp [data-testid="stImage"], .stApp .shirt, .stApp video { filter: invert(1) hue-rotate(180deg); }
+.stApp img, .stApp svg image, .stApp [data-testid="stImage"], .stApp .shirt, .stApp video, .stApp .chart-card { filter: invert(1) hue-rotate(180deg); }
 </style>
 """
 

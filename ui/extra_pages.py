@@ -155,20 +155,9 @@ def report_card_panel(weeks, results):
                     ("Within 10 pts", f"{rc['within10'] * 100:.0f}%", "of weeks", "good"),
                     ("Bias", f"{rc['bias']:+.1f} pts", "actual minus predicted; negative = too optimistic",
                      "bad" if rc["bias"] < -2 else "good" if abs(rc["bias"]) <= 2 else "gold")])
-        df = pd.DataFrame([{"GW": f"GW{r['gw']}", "Series": k, "Points": r[v]} for r in rc["rows"]
-                           for k, v in (("Predicted", "predicted"), ("Actual", "actual"))])
-        spec = {"mark": {"type": "bar", "cornerRadiusTopLeft": 4, "cornerRadiusTopRight": 4},
-                "encoding": {"x": {"field": "GW", "type": "nominal", "axis": {"title": None, "labelAngle": 0}},
-                             "xOffset": {"field": "Series"},
-                             "y": {"field": "Points", "type": "quantitative", "axis": {"title": None, "tickCount": 4}},
-                             "color": {"field": "Series", "type": "nominal", "legend": {"orient": "top", "title": None},
-                                       "scale": {"domain": ["Predicted", "Actual"], "range": ["#a1c4fd", "#e74c3c"]}},
-                             "tooltip": [{"field": "GW"}, {"field": "Series"}, {"field": "Points"}]}}
-        try:
-            st.vega_lite_chart(df, {"background": "transparent", "height": 220, "config": {"axis": _AXIS, "view": {"stroke": None}}, **spec},
-                               width="stretch")
-        except Exception:                                    # noqa: BLE001
-            st.bar_chart(df.pivot(index="GW", columns="Series", values="Points"))
+        from . import charts
+        charts.bar_chart([(f"GW{r['gw']}", [r["predicted"], r["actual"]]) for r in rc["rows"]], ["Predicted", "Actual"], ["#4cc9f0", "#ff6b81"],
+                         "Prediction vs reality", "what the model expected against what the AI scored")
         st.caption("Points before transfer hits. Football is noisy: a few weeks of misses is normal, a steady bias is not.")
 
 
