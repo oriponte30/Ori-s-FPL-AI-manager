@@ -212,3 +212,66 @@ def test_world_section_shows_progress_before_the_sample_is_big_enough(db, monkey
     t.run()
     assert not t.exception, t.exception
     assert "Collecting the sample" in " ".join(m.value for m in t.markdown)
+
+
+# ---- loading the real team: transfers made after the last locked gameweek -------------------------------------
+def _loader_setup(monkeypatch, next_picks_mode):
+    """FPL world at next_gw=8 where the manager already made a transfer for GW8. `next_picks_mode`: what the API returns for
+    the GW8 picks before its deadline: '404', 'stale' (a copy of GW7's team) or 'live' (the team including the transfer)."""
+    import copy
+    import tests.fake_env as fe
+    from core import api, model, team
+    out = model.build_model(fe.W.bootstrap(), fe.W.fixtures_json(), pd.concat(fe.W.live.values(), ignore_index=True), None)
+    df = out.df
+    ut = fe.W.user_team()
+    out_id = ut["squad"][5]
+    in_id = int(df[(df.position == df.at[out_id, "position"]) & ~df.index.isin(ut["squad"])].index[0])
+    tr = [dict(event=8, element_out=out_id, element_in=in_id, element_out_cost=int(df.at[out_id, "now_cost"] * 10),
+               element_in_cost=int(df.at[in_id, "now_cost"] * 10), time="2026-10-14T10:00:00Z")]
+    p7 = ut["picks"][7]
+    p8 = copy.deepcopy(p7)
+    if next_picks_mode == "live":
+        for p in p8["picks"]:
+            if p["element"] == out_id:
+                p["element"] = in_id
+    picks = {7: p7}
+    if next_picks_mode != "404":
+        picks[8] = p8
+    monkeypatch.setattr(api, "fetch_entry_history", lambda t: ut["history"])
+    monkeypatch.setattr(api, "fetch_entry_picks", lambda t, g: picks.get(g))
+    monkeypatch.setattr(api, "fetch_entry_transfers", lambda t: tr)
+    return team.load_user_team("123", df, 8), out_id, in_id
+
+
+@pytest.mark.parametrize("mode", ["404", "stale", "live"])
+def test_new_transfers_show_whatever_the_picks_endpoint_returns_for_the_next_gameweek(monkeypatch, mode):
+    d, out_id, in_id = _loader_setup(monkeypatch, mode)
+    assert in_id in d["ids"] and out_id not in d["ids"], mode
+    assert len(d["ids"]) == 15 and d["already_made"] == 1
+
+
+def test_end_to_end_a_real_life_transfer_appears_in_my_squad():
+    """No mocks of the loader: the (fake) FPL API gains a transfer after the page was opened; My Squad picks it up by itself."""
+    import streamlit as st
+    t = _signed_in()
+    sq = t.session_state["squad"]
+    ids_before = set(sq.ids)
+    from ui import data
+    players = data.get_model().df
+    out_id = sorted(sq.ids)[5]
+    in_id = int(players[(players.position == players.at[out_id, "position"]) & ~players.index.isin(list(sq.ids))].index[0])
+    tr = [dict(event=data.get_model().next_gw, element_out=out_id, element_in=in_id,
+               element_out_cost=int(players.at[out_id, "now_cost"] * 10), element_in_cost=int(players.at[in_id, "now_cost"] * 10),
+               time="2026-11-03T10:00:00Z")]
+    old = fake_env.UT["transfers"]
+    fake_env.UT["transfers"] = tr
+    try:
+        st.cache_data.clear()
+        t.session_state["synced_at"] = 0
+        t.run()
+        assert not t.exception, t.exception
+        sq2 = t.session_state["squad"]
+        assert in_id in sq2.ids and out_id not in sq2.ids and set(sq2.ids) != ids_before
+    finally:
+        fake_env.UT["transfers"] = old
+        st.cache_data.clear()

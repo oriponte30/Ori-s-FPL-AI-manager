@@ -54,15 +54,21 @@ def load_user_team(team_id, players, next_gw: int) -> dict:
     chips_used = [(c["name"], int(c["event"])) for c in history.get("chips", [])]
     fh_events = {ev for name, ev in chips_used if name == "freehit"}
 
+    # Base = the last gameweek whose deadline has passed (its squad is certain). Everything done since then is read from the
+    # transfers list, because the picks FPL returns for the *upcoming* gameweek can be a stale copy of the previous team.
     picks, picks_gw = None, None
-    for gw in [g for g in (next_gw, next_gw - 1, next_gw - 2, next_gw - 3) if 1 <= g <= 38]:
+    for gw in [g for g in (next_gw - 1, next_gw - 2, next_gw - 3) if 1 <= g <= 38]:
         data = api.fetch_entry_picks(team_id, gw)
         if not data:
             continue
-        if data.get("active_chip") == "freehit" and gw < next_gw:      # that squad reverted after the week
+        if data.get("active_chip") == "freehit":          # that squad reverted after the week
             continue
         picks, picks_gw = data, gw
         break
+    upcoming = api.fetch_entry_picks(team_id, next_gw) if 1 <= next_gw <= 38 else None
+    if picks is None:
+        picks, picks_gw = upcoming, next_gw                 # first gameweek of the season: nothing earlier exists
+        upcoming = None
     if picks is None:
         raise api.ApiError("No picks found for this team ID (is the ID correct and the team public?).")
 
@@ -72,13 +78,17 @@ def load_user_team(team_id, players, next_gw: int) -> dict:
 
     transfers = sorted(api.fetch_entry_transfers(team_id), key=lambda t: t.get("time", ""))
 
-    # Transfers already made for gameweeks after the picks we loaded (Free Hit moves revert, so skip them).
+    # Transfers made after the picks we loaded (Free Hit moves revert, so skip them).
     for t in [t for t in transfers if t["event"] > picks_gw and t["event"] not in fh_events]:
         out_id, in_id = t["element_out"], t["element_in"]
         if out_id in info:
             slot = info.pop(out_id)
             info[in_id] = {"order": slot["order"], "is_cap": False, "is_vice": False}
             bank10 += t["element_out_cost"] - t["element_in_cost"]
+    if upcoming and {p["element"] for p in upcoming["picks"]} == set(info):
+        # the upcoming gameweek's picks describe the same 15 players: keep the lineup, captain and bench order set on the site
+        info = {p["element"]: {"order": p["position"], "is_cap": p["is_captain"], "is_vice": p["is_vice_captain"]}
+                for p in upcoming["picks"]}
     already_made = sum(1 for t in transfers if t["event"] == next_gw and next_gw not in fh_events)
 
     # Purchase price: latest transfer-in (not Free Hit); otherwise the start-of-season price.
