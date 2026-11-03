@@ -105,4 +105,6 @@ def load_user_team(team_id, players, next_gw: int) -> dict:
         raise api.ApiError("Some players in this squad aren't in the current player list.")
     ft = estimate_free_transfers(history, next_gw)
     return {"ids": ids, "info": {i: info[i] for i in ids}, "selling": selling, "bank": round(bank10 / 10.0, 1),
-            "chips_used": chips_used, "picks_gw": picks_gw, "ft_estimate": ft, "already_made": already_made}
+            "chips_used": chips_used, "picks_gw": picks_gw, "n_transfers": len(transfers),
+            "last_transfer_event": max((int(t["event"]) for t in transfers), default=None),
+            "applied": [(t["element_out"], t["element_in"]) for t in transfers if t["event"] > picks_gw and t["event"] not in fh_events], "ft_estimate": ft, "already_made": already_made}
