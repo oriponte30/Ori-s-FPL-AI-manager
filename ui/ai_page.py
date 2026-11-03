@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 import pandas as pd
 import streamlit as st
 
+from core import worldrank
 from core import ai_live, ai_manager, ai_moves, auth, team
 from core import config as C
 
@@ -78,6 +79,17 @@ def current_gw(out, weeks: dict, now: datetime | None = None):
         if not row.empty and str(row.iloc[0]) != "NaT" and row.iloc[0].to_pydatetime() <= now:
             started.append(g)
     return max(started) if started else None
+
+
+def gw_phase(out, cur) -> str:
+    """'final' (FPL has closed the gameweek), 'over' (every match has been played, FPL is still confirming bonus points) or 'live'.
+    One answer for the whole tab, so the badge, the tiles and the tables can't disagree."""
+    if cur is None:
+        return "live"
+    if cur in out.finished:
+        return "final"
+    status = ai_live.team_status(out.fixtures, cur)
+    return "over" if status and all(v == "done" for v in status.values()) else "live"
 
 
 # ---- the comparison with real managers --------------------------------------------------------------------------------
@@ -152,41 +164,91 @@ def _standings(out, weeks, results, cur, live_net, me):
                 cum[k] = acc
         charts.line_chart(cum, [f"GW{g}" for g in gws], "Points race", "cumulative points from the AI's first gameweek")
     st.caption(f"Everyone is scored on real FPL points minus transfer hits, only for gameweeks the AI has played (GW{start_gw} on)."
-               + (" The latest gameweek is still in progress." if live_known and cur not in out.finished else ""))
+               + (" The latest gameweek is still in progress." if live_known and gw_phase(out, cur) != "final" else ""))
 
 
 # ---- the AI against every manager -------------------------------------------------------------------------------------
-def _everyone_section(out, weeks, results, cur):
-    """The AI's score each finished gameweek next to the average and the highest score of ALL managers in the game (public numbers).
-    FPL doesn't publish every team's points, so an exact rank among millions can't be worked out; the average and the top score can."""
+def _everyone_section(out, weeks, results, cur, live_net=None):
+    """The AI's score each gameweek next to the average and the highest score of ALL managers in the game (public numbers).
+    The gameweek in progress is included as soon as FPL publishes its average (marked 'so far' until the week is final).
+    FPL doesn't publish every team's points, so an exact rank among millions can't be worked out from these alone."""
     ev = out.events
     if "average_entry_score" not in ev.columns:
         return
     ev = ev.set_index("id")
     start = min(weeks)
-    rows = []
-    for g in sorted(results):
-        if g < start or g == cur or g not in out.finished or g not in ev.index:
+    rows, waiting = [], None
+    for g in sorted(set(results) | ({cur} if cur is not None else set())):
+        if g < start or g not in ev.index:
+            continue
+        live = g == cur and g not in out.finished
+        net = live_net if g == cur and live_net is not None else (int(results[g]["net"]) if g in results else None)
+        if net is None or (not live and g not in out.finished):
             continue
         avg = ev.at[g, "average_entry_score"]
         if avg is None or pd.isna(avg) or float(avg) <= 0:
+            if live:
+                waiting = g
             continue
         top = ev.at[g, "highest_score"] if "highest_score" in ev.columns else None
-        rows.append((g, int(results[g]["net"]), float(avg), None if top is None or pd.isna(top) else float(top)))
+        rows.append((g, int(net), float(avg), None if top is None or pd.isna(top) else float(top), live))
     if not rows:
+        if waiting:
+            section_head("🌍", "The AI vs every FPL manager", f"GW{start} on")
+            st.caption(f"GW{waiting} joins this comparison as soon as FPL publishes that week's average score.")
         return
     ai, avg = sum(r[1] for r in rows), sum(r[2] for r in rows)
     beat = sum(1 for r in rows if r[1] > r[2])
+    provisional = any(r[4] for r in rows)
     section_head("🌍", "The AI vs every FPL manager", f"GW{start} on · the average and the best of the whole game")
     stat_tiles([("Vs the average manager", f"{ai - avg:+.0f}", f"AI {ai} · average {avg:.0f}", "good" if ai >= avg else "bad"),
                 ("Weeks above average", f"{beat} / {len(rows)}", "gameweeks the AI out-scored the average", "gold"),
                 ("Best week", str(max(r[1] for r in rows)), "the AI's top gameweek", "blue")])
     series = ["The AI", "Average manager"] + (["Top score"] if all(r[3] is not None for r in rows) else [])
     cols = ["#4cc9f0", "#fbbf24", "#a78bfa"][:len(series)]
-    charts.bar_chart([(f"GW{g}", [a, round(av), *([round(t)] if len(series) == 3 else [])]) for g, a, av, t in rows], series, cols,
+    charts.bar_chart([(f"GW{g}" + (" ·live" if lv else ""), [a, round(av), *([round(t)] if len(series) == 3 else [])])
+                      for g, a, av, t, lv in rows], series, cols,
                      "Gameweek scores", "the AI against the average and the highest-scoring manager of every gameweek")
-    st.caption("FPL doesn't publish the points of every single team, so the AI can't be ranked against each manager one by one. "
-               "The average and the top score of every gameweek are public, which makes them the fair yardstick.")
+    st.caption("FPL doesn't publish the points of every single team, so the average and the top score of every gameweek are the public yardstick. "
+               + (f"GW{rows[-1][0]} is still in progress, so its numbers move until the week is final." if provisional else ""))
+
+
+def _world_section(out, weeks, results):
+    """The AI's estimated rank among every FPL manager since its first gameweek (a random-sample estimate, labelled as such)."""
+    start = min(weeks)
+    done = [g for g in sorted(out.finished) if g >= start]
+    if not done or any(g not in results for g in done):
+        return
+    through = done[-1]
+    ai_total = sum(int(results[g]["net"]) for g in done)
+    data.world_kick(start, through)
+    est = data.world_estimate(ai_total, start, through)
+    section_head("🌐", "The AI's rank in the world", f"GW{start} to GW{through} · estimated from a random sample of managers")
+    if not est or not est.get("ready"):
+        n = est["n"] if est else 0
+        st.markdown(f"<div class='ai-note'>Collecting the sample: <b>{n}</b> random managers so far. The estimate appears at "
+                    f"{worldrank.MIN_SAMPLE} and sharpens as more are added (a scheduled job adds about 2,000 every 6 hours).</div>",
+                    unsafe_allow_html=True)
+        return
+
+    def m(x):
+        return f"{x / 1e6:.2f}M" if x >= 1e6 else f"{x / 1e3:.0f}k" if x >= 1e4 else f"{x:,}"
+    top = est["top_pct"]
+    stat_tiles([("Estimated world rank", "≈ " + m(est["rank"]), f"of {m(est['total_players'])} managers · 95% range {m(est['rank_lo'])} to {m(est['rank_hi'])}", "gold"),
+                ("Better than", f"{est['beats'] * 100:.1f}%", "of all managers since GW" + str(start), "good" if est["beats"] >= 0.5 else "bad"),
+                ("AI's points", str(est["ai_total"]), f"GW{start} to GW{through}, after hits", "blue")])
+    pos = min(98, max(2, est["beats"] * 100))
+    st.markdown("<div style='position:relative;height:10px;border-radius:6px;margin:10px 4px 4px;background:linear-gradient(90deg,#ff6b81,#fbbf24,#34d399)'>"
+                f"<div style='position:absolute;left:{pos:.1f}%;top:-5px;width:4px;height:20px;border-radius:2px;background:#fff;box-shadow:0 0 0 2px #0d1b2a'></div></div>"
+                "<div style='display:flex;justify-content:space-between;font-size:12px;opacity:.7;margin:0 4px 6px'><span>Last</span><span>Average</span><span>First</span></div>",
+                unsafe_allow_html=True)
+    extra = ""
+    if "top_pct_full" in est:
+        extra = (f" Among managers who played every week since GW{start}: top {est['top_pct_full']:.1f}% "
+                 f"(range {est['top_pct_full_lo']:.1f}% to {est['top_pct_full_hi']:.1f}%).")
+    st.caption(f"This is an estimate, not an exact rank: FPL doesn't publish every team's points, so {est['n']:,} randomly chosen teams were read and "
+               f"the AI was compared with them. About top {top:.1f}% of everyone.{extra} Weeks a manager didn't play count as 0 points. "
+               "The range narrows as the sample grows.")
 
 
 # ---- live section -----------------------------------------------------------------------------------------------------
@@ -194,7 +256,8 @@ def _live_section(out, players, weeks, results, cur):
     """The AI's squad for gameweek `cur` with every player's points. Returns the AI's net points for it (or None)."""
     rec = weeks[cur]
     df = data.ai_live_frame(cur, int(time.time() // 60))
-    finished = cur in out.finished
+    phase = gw_phase(out, cur)
+    finished = phase == "final"
     if df is None or df.empty:
         res = None
     else:
@@ -206,7 +269,9 @@ def _live_section(out, players, weeks, results, cur):
     done = [g for g in results if g != cur and g >= min(weeks)]
     season = sum(int(results[g]["net"]) for g in done) + (net or 0)
     waiting, playing = (0, 0) if res is None else ai_live.still_to_play(res)
-    pill = ("<span class='live-pill final'><i></i>Final</span>" if finished else "<span class='live-pill'><i></i>Live</span>")
+    pill = {"final": "<span class='live-pill final'><i></i>Final</span>",
+            "over": "<span class='live-pill final'><i></i>Full time · FPL is confirming bonus points</span>"}.get(
+        phase, "<span class='live-pill'><i></i>Live</span>")
     section_head("🤖", f"The AI's team · GW{cur}")
     st.markdown(pill + f" <span style='color:#6b7a89;font-size:13px'>updated {datetime.now().strftime('%H:%M')}"
                 + ("" if finished else " · refreshes every minute") + "</span>", unsafe_allow_html=True)
@@ -324,7 +389,7 @@ def _history(players, weeks, results, cur):
     past = sorted((g for g in results if g != cur), reverse=True)
     if not past:
         return
-    section_head("📜", "Past gameweeks")
+    section_head("📜", "Past gameweeks", f"GW{cur} is shown live above" if cur is not None else "")
     for g in past:
         r, rec = results[g], weeks.get(g)
         title = f"GW{g}: {r['net']} pts" + (f" · {C.CHIP_NAMES[r['chip']]}" if r.get("chip") else "") + (
@@ -358,12 +423,14 @@ def ai_page(out, players):
     cur = current_gw(out, weeks)
 
     if cur is not None:
-        running = cur not in out.finished
+        running = gw_phase(out, cur) != "final"
         st.fragment(run_every=60 if running else None)(_live_fragment)(out, players, weeks, results, cur, me)
     else:
         st.info(f"The AI's first gameweek is GW{min(weeks)}. Its squad is locked at the deadline and live points start then.")
         _standings(out, weeks, results, None, None, me)
-    _everyone_section(out, weeks, results, cur)
+    if cur is None:
+        _everyone_section(out, weeks, results, cur)
+        _world_section(out, weeks, results)
     _moves_section(out, players, weeks, results, cur)
     _next_section(players, weeks, cur)
     _history(players, weeks, results, cur)
@@ -378,3 +445,5 @@ def _live_fragment(out, players, weeks, results, cur, me):
         st.rerun()
     net = _live_section(out, players, weeks, results, cur)
     _standings(out, weeks, results, cur, net, me)
+    _everyone_section(out, weeks, results, cur, net)
+    _world_section(out, weeks, results)

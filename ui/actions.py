@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import pandas as pd
+import time
+
 import streamlit as st
 
 from core import api, auth, optimizer, team
@@ -317,7 +319,8 @@ def players():
 
 
 # ---- team loading -------------------------------------------------------------------------------------
-def sync_team():
+def sync_team(preloaded: dict | None = None, quiet: bool = False):
+    """Load the linked FPL team. `quiet` (background refresh): keep the page the user is on and skip the 'loaded' toast."""
     ss = st.session_state
     tid = str(ss.team_id_input).strip()
     ss.loaded_id, ss.is_draft = tid, False
@@ -326,7 +329,7 @@ def sync_team():
         return
     try:
         out = data.get_model()
-        sq = Squad.from_team(team.load_user_team(tid, out.df, out.next_gw), out.next_gw)
+        sq = Squad.from_team(preloaded or team.load_user_team(tid, out.df, out.next_gw), out.next_gw)
     except api.ApiError as e:
         ss.sync_error = str(e)
         return
@@ -334,11 +337,57 @@ def sync_team():
         ss.sync_error = f"Could not load your team: {e}"
         return
     ss.squad, ss.sync_error = sq, None
+    ss.real_sig, ss.real_changed, ss.synced_at = _sig(sq), False, time.time()
     ss.ft_input = int(sq.free_left)
-    ss.ai_plan = ss.selected = ss.view = ss.mode = None
+    ss.ai_plan = ss.view = ss.mode = None
+    if quiet:
+        return
+    ss.selected = None
     ss.page = PAGE_SQUAD
     st.query_params["team"] = tid
     flash(f"Team {tid} loaded.")
+
+
+def _sig(sq) -> tuple:
+    """What the real FPL team looks like (players, order, captains, bank, chip): used to notice real-life changes."""
+    info = tuple(sorted((int(i), int(v["order"]), bool(v["is_cap"]), bool(v["is_vice"])) for i, v in sq.info.items()))
+    return (tuple(sorted(int(i) for i in sq.ids)), info, round(float(sq.bank), 1), sq.active_chip, sq.already_made)
+
+
+def _edited(sq) -> bool:
+    """True when the user has unsaved what-if changes on top of the loaded team."""
+    s = sq._snapshot
+    return (sorted(sq.ids) != sorted(s.get("ids", [])) or sq.info != s.get("info") or bool(sq.vacancies)
+            or sq.active_chip != s.get("active_chip"))
+
+
+def sync_if_stale(every: int = 120):
+    """Re-read the linked FPL team every couple of minutes. Real-life transfers/captain/chip changes show up by themselves.
+
+    Untouched squad -> replaced silently. Squad with the user's own what-if edits -> never overwritten; a banner offers it.
+    """
+    ss = st.session_state
+    tid = str(ss.loaded_id or "")
+    if ss.squad is None or ss.is_draft or not tid.isdigit() or ss.observe:
+        return
+    force = bool(ss.pop("force_sync", False))
+    if not force and time.time() - float(ss.get("synced_at", 0) or 0) < every:
+        return
+    ss.synced_at = time.time()
+    try:
+        out = data.get_model()
+        raw = data.real_team(tid, out.next_gw)
+        fresh = Squad.from_team(raw, out.next_gw)
+    except Exception:                                       # noqa: BLE001  (API hiccup: keep what we have, retry later)
+        return
+    if _sig(fresh) == ss.get("real_sig"):
+        return
+    if force or not _edited(ss.squad):
+        sync_team(raw, quiet=True)
+        if ss.squad is not None and not ss.sync_error:
+            flash("Your team was updated from FPL.", "🔄")
+    else:
+        ss.real_changed = True
 
 
 def start_draft_squad():
@@ -393,6 +442,7 @@ def auto_build_squad(strategy: str = "Hybrid"):
 
 
 def refresh_data():
+    st.session_state.force_sync = True
     data.clear_model()
     st.cache_data.clear()
     flash("Fetching the latest FPL data…", "🔄")

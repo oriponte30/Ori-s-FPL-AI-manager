@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from core import ai_manager, ai_runner, ai_store, api, history, league, pipeline
+from core import ai_manager, ai_runner, ai_store, api, history, league, pipeline, team, worldrank
 from core import config as C
 from core.model import plan_scores
 from core.optimizer import best_possible_points
@@ -53,6 +53,29 @@ def ai_league(version: int):
     return ({g: ai_manager.load_record(r) for g, r in ai_store.all_weeks().items()}, ai_store.all_results())
 
 
+@st.cache_data(ttl=300, show_spinner=False, max_entries=8)
+def world_estimate(ai_total: int, start: int, through: int):
+    """The AI's estimated place among all managers (see core.worldrank), or None if the sample table can't be read."""
+    try:
+        return worldrank.estimate(int(ai_total), int(start), int(through))
+    except Exception:                                       # noqa: BLE001
+        return None
+
+
+@st.cache_resource(ttl=1800, show_spinner=False)
+def world_kick(start: int, through: int):
+    """Top up the random sample in a background thread, at most every 30 minutes per server (the scheduled job does the bulk)."""
+    import threading
+
+    def run():
+        try:
+            worldrank.collect(int(start), int(through), max_new=150, budget_s=60, workers=6)
+        except Exception:                                   # noqa: BLE001
+            pass
+    threading.Thread(target=run, daemon=True).start()
+    return True
+
+
 @st.cache_data(ttl=60, show_spinner=False, max_entries=8)
 def ai_live_frame(gw: int, minute: int):
     """Every player's live points and minutes for a gameweek (re-fetched at most once a minute), or None if the API is down."""
@@ -69,6 +92,12 @@ def entry_gameweeks(team_id: str):
         return api.fetch_entry_history(int(team_id)).get("current", [])
     except Exception:
         return None
+
+
+@st.cache_data(ttl=120, show_spinner=False, max_entries=100)
+def real_team(team_id: str, next_gw: int) -> dict:
+    """The linked FPL team as it stands right now (squad, bank, chips), re-read at most every 2 minutes."""
+    return team.load_user_team(team_id, get_model().df, next_gw)
 
 
 # ---- season review / leagues --------------------------------------------------------------------------------------

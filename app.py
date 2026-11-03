@@ -121,6 +121,12 @@ def main():
 
     if ss.squad is None and ss.loaded_id is None and ss.team_id_input:
         actions.sync_team()                         # first visit this session: load the account's linked team
+    else:
+        actions.sync_if_stale()                     # later: follow real-life transfers (auto, or via the banner)
+    if ss.get("real_changed"):
+        b1, b2 = st.columns([4, 1], vertical_alignment="center")
+        b1.info("Your real FPL team changed (transfers, captain or chip). You have unsaved what-if edits here, so nothing was overwritten.", icon="🔄")
+        b2.button("Use my real team", on_click=actions.sync_team, width="stretch")
     if ss.flash:
         msg, icon = ss.flash
         ss.flash = None
