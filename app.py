@@ -67,6 +67,12 @@ def sidebar(out, players):
                 st.caption(f"🔄 Team {info['tid']} read from FPL at {datetime.fromtimestamp(info['at']):%H:%M} · base GW{info['base_gw']} + "
                            f"{info['applied']} transfer(s) since · FPL lists {info['n_transfers']} transfers in total"
                            + (f" (latest for GW{info['last_event']})" if info.get("last_event") else "") + f" · next GW{info['next_gw']}")
+                if info.get("upcoming"):
+                    st.caption(f"GW{info['next_gw']} picks from FPL: {info['upcoming']}")
+                nm = players["web_name"].to_dict()
+                rec = " · ".join(f"GW{e} {t[5:10]} {nm.get(o, o)}→{nm.get(i, i)}" for e, t, o, i in info.get("recent", []))
+                if rec:
+                    st.caption("Last transfers FPL lists: " + rec)
             elif ss.is_draft:
                 st.caption("✏️ You're on a draft squad (built here or from a screenshot), not your real FPL team.")
             else:

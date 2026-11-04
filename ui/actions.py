@@ -340,7 +340,8 @@ def sync_team(preloaded: dict | None = None, quiet: bool = False):
     ss.squad, ss.sync_error = sq, None
     ss.real_sig, ss.real_changed, ss.synced_at = _sig(sq), False, time.time()
     ss.sync_info = {"tid": tid, "at": time.time(), "next_gw": out.next_gw, "base_gw": sq.picks_gw,
-                    "n_transfers": raw.get("n_transfers"), "last_event": raw.get("last_transfer_event"), "applied": len(raw.get("applied", []))}
+                    "n_transfers": raw.get("n_transfers"), "last_event": raw.get("last_transfer_event"), "applied": len(raw.get("applied", [])),
+                    "upcoming": raw.get("upcoming"), "recent": raw.get("recent", [])}
     ss.ft_input = int(sq.free_left)
     ss.ai_plan = ss.view = ss.mode = None
     if quiet:

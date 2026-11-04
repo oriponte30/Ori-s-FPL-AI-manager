@@ -275,3 +275,22 @@ def test_end_to_end_a_real_life_transfer_appears_in_my_squad():
     finally:
         fake_env.UT["transfers"] = old
         st.cache_data.clear()
+
+
+def test_upcoming_picks_are_used_when_fpls_transfer_list_is_behind(monkeypatch):
+    import copy
+    import tests.fake_env as fe
+    from core import api, model, team
+    out = model.build_model(fe.W.bootstrap(), fe.W.fixtures_json(), pd.concat(fe.W.live.values(), ignore_index=True), None)
+    df, ut = out.df, fe.W.user_team()
+    out_id = ut["squad"][5]
+    in_id = int(df[(df.position == df.at[out_id, "position"]) & ~df.index.isin(ut["squad"])].index[0])
+    p8 = copy.deepcopy(ut["picks"][7])
+    for p in p8["picks"]:
+        if p["element"] == out_id:
+            p["element"] = in_id
+    monkeypatch.setattr(api, "fetch_entry_history", lambda t: ut["history"])
+    monkeypatch.setattr(api, "fetch_entry_picks", lambda t, g: {7: ut["picks"][7], 8: p8}.get(g))
+    monkeypatch.setattr(api, "fetch_entry_transfers", lambda t: [])          # the transfer list hasn't caught up
+    d = team.load_user_team("123", df, 8)
+    assert in_id in d["ids"] and out_id not in d["ids"] and "used" in d["upcoming"]

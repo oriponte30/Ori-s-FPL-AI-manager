@@ -74,6 +74,7 @@ def load_user_team(team_id, players, next_gw: int) -> dict:
 
     info = {p["element"]: {"order": p["position"], "is_cap": p["is_captain"], "is_vice": p["is_vice_captain"]}
             for p in picks["picks"]}
+    base_set = set(info)
     bank10 = int(picks.get("entry_history", {}).get("bank", 0) or 0)
 
     transfers = sorted(api.fetch_entry_transfers(team_id), key=lambda t: t.get("time", ""))
@@ -85,10 +86,24 @@ def load_user_team(team_id, players, next_gw: int) -> dict:
             slot = info.pop(out_id)
             info[in_id] = {"order": slot["order"], "is_cap": False, "is_vice": False}
             bank10 += t["element_out_cost"] - t["element_in_cost"]
-    if upcoming and {p["element"] for p in upcoming["picks"]} == set(info):
-        # the upcoming gameweek's picks describe the same 15 players: keep the lineup, captain and bench order set on the site
-        info = {p["element"]: {"order": p["position"], "is_cap": p["is_captain"], "is_vice": p["is_vice_captain"]}
-                for p in upcoming["picks"]}
+    up_status = "no picks published yet"
+    if upcoming and upcoming.get("picks"):
+        U = {p["element"] for p in upcoming["picks"]}
+        take = False
+        if U == set(info):
+            up_status = "same 15 players as base+transfers"
+            take = True                                     # keep lineup, captain and bench order set on the site
+        elif U == base_set:
+            up_status = "stale copy of last week's team (ignored)"
+        elif len(U) == 15:
+            up_status = "different from the transfer list: used (FPL's transfer list is behind)"
+            take = True
+            eh = upcoming.get("entry_history") or {}
+            if eh.get("bank") is not None:
+                bank10 = int(eh["bank"])
+        if take:
+            info = {p["element"]: {"order": p["position"], "is_cap": p["is_captain"], "is_vice": p["is_vice_captain"]}
+                    for p in upcoming["picks"]}
     already_made = sum(1 for t in transfers if t["event"] == next_gw and next_gw not in fh_events)
 
     # Purchase price: latest transfer-in (not Free Hit); otherwise the start-of-season price.
@@ -105,6 +120,7 @@ def load_user_team(team_id, players, next_gw: int) -> dict:
         raise api.ApiError("Some players in this squad aren't in the current player list.")
     ft = estimate_free_transfers(history, next_gw)
     return {"ids": ids, "info": {i: info[i] for i in ids}, "selling": selling, "bank": round(bank10 / 10.0, 1),
-            "chips_used": chips_used, "picks_gw": picks_gw, "n_transfers": len(transfers),
+            "chips_used": chips_used, "picks_gw": picks_gw, "n_transfers": len(transfers), "upcoming": up_status,
+            "recent": [(int(t["event"]), t.get("time", "")[:16], t["element_out"], t["element_in"]) for t in transfers[-3:]],
             "last_transfer_event": max((int(t["event"]) for t in transfers), default=None),
             "applied": [(t["element_out"], t["element_in"]) for t in transfers if t["event"] > picks_gw and t["event"] not in fh_events], "ft_estimate": ft, "already_made": already_made}
