@@ -62,10 +62,15 @@ def sidebar(out, players):
         st.number_input("Free transfers left", 0, C.MAX_FREE_TRANSFERS, key="ft_input",
                         help="Estimated from your transfer history; check the FPL site and correct it if needed.")
         info = ss.get("sync_info")
-        if info and sq is not None and not ss.is_draft:
-            st.caption(f"🔄 Team {info['tid']} read from FPL at {datetime.fromtimestamp(info['at']):%H:%M} · base GW{info['base_gw']} + "
-                       f"{info['applied']} transfer(s) since · FPL lists {info['n_transfers']} transfers in total"
-                       + (f" (latest for GW{info['last_event']})" if info.get("last_event") else "") + f" · next GW{info['next_gw']}")
+        if ss.team_id_input:
+            if info and sq is not None and not ss.is_draft:
+                st.caption(f"🔄 Team {info['tid']} read from FPL at {datetime.fromtimestamp(info['at']):%H:%M} · base GW{info['base_gw']} + "
+                           f"{info['applied']} transfer(s) since · FPL lists {info['n_transfers']} transfers in total"
+                           + (f" (latest for GW{info['last_event']})" if info.get("last_event") else "") + f" · next GW{info['next_gw']}")
+            elif ss.is_draft:
+                st.caption("✏️ You're on a draft squad (built here or from a screenshot), not your real FPL team.")
+            else:
+                st.caption(f"Team {ss.team_id_input} hasn't been read from FPL yet.")
             st.button("🔄 Sync my real team now", on_click=actions.sync_team, width="stretch", key="sync_now")
         if sq is not None:
             st.caption(f"Estimate: {sq.free_left} free" + (f" ({sq.already_made} already made this week)" if sq.already_made else ""))
