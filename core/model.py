@@ -72,6 +72,7 @@ def prepare_players(boot: dict) -> pd.DataFrame:
     df["position"] = df["element_type"].map(C.POS_BY_TYPE)
     df["team_name"] = df["team"].map(tm["name"])
     df["team_short"] = df["team"].map(tm["short_name"])
+    df["team_code"] = df["team"].map(tm["code"]) if "code" in tm.columns else 0
     df["now_cost"] = _num(df, "now_cost") / 10.0
     for col in ["selected_by_percent", "form", "ep_next", "ep_this", "minutes", "total_points", "expected_goals",
                 "expected_assists", "expected_goals_conceded", "penalties_order",

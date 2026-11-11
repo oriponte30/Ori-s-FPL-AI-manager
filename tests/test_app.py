@@ -126,7 +126,7 @@ def test_full_transfer_flow_sell_then_sign(at):
     assert slot
     slot[0].click().run()                        # empty slot opens the market for that position
     assert at.session_state["view"] == "market"
-    keys = [b.key for b in at.button if (b.key or "").startswith("cbtn_") and "pitch" not in b.key]
+    keys = [b.key for b in at.button if (b.key or "").startswith("cbtn_mkt_")]
     assert keys
     signed = False
     for k in keys[:15]:

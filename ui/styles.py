@@ -448,6 +448,35 @@ table.cmp td.win {{ background: rgba(46,204,113,.22); color: #14532d; font-weigh
 .mv-k {{ font: 800 11.5px 'Segoe UI', sans-serif; letter-spacing: .8px; text-transform: uppercase; color: #6b7a89; margin: 10px 0 4px; }}
 .mv-l {{ background: #f4f7fb; border-radius: 12px; padding: 7px 12px; margin: 4px 0; font-size: 14.5px; color: #1b2733; }}
 
+
+/* ---------- transfer market: header, sort pills, position tabs, club picker ---------- */
+.mk-head {{ display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 2px 0 10px; }}
+.mk-head .t {{ font: 900 24px 'Segoe UI', sans-serif; color: #1b2733; letter-spacing: -.3px; }}
+.mk-head .bank {{ background: #0d1b2a; color: #9fb3c8; border-radius: 999px; padding: 7px 16px; font: 700 13px 'Segoe UI', sans-serif; }}
+.mk-head .bank b {{ color: #00ff85; font-size: 16px; margin-left: 4px; }}
+.mk-head .bank.neg b {{ color: #ff6b81; }}
+.pwarn {{ margin-top: 4px; font: 800 10.5px 'Segoe UI', sans-serif; color: #ffb454; text-align: center; }}
+
+[data-testid="stButtonGroup"] [role="radiogroup"] {{ gap: 6px !important; background: transparent !important; border: 0 !important; padding: 0 !important; flex-wrap: wrap; }}
+[data-testid="stButtonGroup"] button[role="radio"] {{ border-radius: 999px !important; font-weight: 700 !important; transition: all .15s ease; border: 1px solid rgba(27,39,51,.14) !important; background: rgba(255,255,255,.85) !important; color: #31455a !important; padding: 6px 14px !important; min-height: 36px; box-shadow: none; }}
+[data-testid="stButtonGroup"] button[role="radio"] p {{ color: inherit !important; font-weight: 700; }}
+[data-testid="stButtonGroup"] button[role="radio"]:hover {{ border-color: #00c46a !important; transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0,0,0,.08); }}
+[data-testid="stButtonGroup"] button[role="radio"][aria-checked="true"] {{ background: linear-gradient(135deg, #0d1b2a, #1f3a56) !important; color: #00ff85 !important; border-color: #0d1b2a !important; box-shadow: 0 4px 14px rgba(13,27,42,.28); }}
+[class*="st-key-sortbar_"] {{ background: rgba(255,255,255,.55); border: 1px solid rgba(27,39,51,.08); border-radius: 18px; padding: 8px 12px; margin: 4px 0 10px; backdrop-filter: blur(6px); }}
+[class*="st-key-sortbar_"] [data-testid="stHorizontalBlock"] {{ align-items: center; }}
+.stApp [data-testid="stTextInput"] input {{ border-radius: 999px !important; padding-left: 16px !important; border: 1px solid rgba(27,39,51,.14) !important; background: rgba(255,255,255,.85) !important; }}
+.stApp [data-testid="stPopover"] > div > button {{ border-radius: 999px !important; font-weight: 800 !important; border: 1px solid rgba(27,39,51,.14) !important; background: rgba(255,255,255,.85) !important; min-height: 42px; }}
+.stApp [data-testid="stPopover"] > div > button:hover {{ border-color: #00c46a !important; }}
+
+.club-h {{ font: 900 16px 'Segoe UI', sans-serif; color: #1b2733; }} .club-h span {{ display: block; font: 600 12px 'Segoe UI', sans-serif; color: #6b7a89; margin-top: 2px; }}
+.club-tile {{ pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 4px 8px; border-radius: 14px; border: 2px solid transparent; background: #f4f7fb; transition: all .15s ease; text-align: center; }}
+.club-tile img {{ width: 38px; height: 38px; object-fit: contain; margin-bottom: 2px; }}
+.club-tile b {{ font: 900 12.5px 'Segoe UI', sans-serif; color: #1b2733; letter-spacing: .4px; }}
+.club-tile span {{ font: 600 10px 'Segoe UI', sans-serif; color: #6b7a89; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }}
+[class*="st-key-card_club_"]:hover .club-tile {{ background: #e8f9f0; border-color: #7be3b0; transform: translateY(-2px); }}
+.club-tile.on {{ background: linear-gradient(135deg, #0d1b2a, #1f3a56); border-color: #00ff85; box-shadow: 0 6px 16px rgba(13,27,42,.3); }}
+.club-tile.on b {{ color: #00ff85; }} .club-tile.on span {{ color: #9fb3c8; }}
+
 /* ---------- small screens ---------- */
 @media (max-width: 700px) {{ {_SMALL} }}
 </style>

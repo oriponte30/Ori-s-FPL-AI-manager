@@ -143,10 +143,11 @@ def shirt_img(p) -> str:
     return f"<img class='shirt' loading='lazy' alt='' src='{url}'>"
 
 
-def face_html(p, extra_class: str = "") -> str:
+def face_html(p, extra_class: str = "", wait: bool = True) -> str:
     """One face photo (the first URL that really exists, see core.images), or a plain silhouette when there is none.
     Never stacked layers: transparent photo edges used to show the next photo through."""
-    url = images.face_url(p["code"]) if p.get("code") is not None else None
+    fetch = images.face_url if wait else images.face_url_nowait
+    url = fetch(p["code"]) if p.get("code") is not None else None
     if url:
         bg = f"background-image:url('{url}');background-size:cover;background-position:center top;"
     else:
@@ -248,20 +249,21 @@ def player_card(p: dict, key: str, ctx: str, *, tag: str = "", cap: bool = False
                   help=f"{p['full_name']} · open profile")
 
 
-def market_card(p: dict, key: str, ctx: str, *, show_pos: bool = False, dim: bool = False, note: str = ""):
+def market_card(p: dict, key: str, ctx: str, *, show_pos: bool = False, dim: bool = False, note: str = "", warn: str = ""):
     sub = f"{esc(p['team_name'])} • {esc(p['position'])}" if show_pos else esc(p["team_name"])
     icon = state_icon(p)
     nm = esc(p["web_name"]) + (f" {icon}" if icon else "")
     n3 = sum(p.get(f"xp_g{k}", 0.0) for k in (1, 2, 3))
     with st.container(key=f"card_{ctx}_{key}"):
         st.markdown(
-            f"<div class='pcard dark {'out' if dim else ''}' style='margin-bottom:8px;'>{face_html(p)}"
+            f"<div class='pcard dark {'out' if dim else ''}' style='margin-bottom:8px;'>{face_html(p, wait=False)}"
             f"<div class='pname' style='margin-top:6px;'>{nm}</div>"
             f"<div class='pmeta'>{sub}</div>"
             f"<div class='pstat'>£{p['now_cost']:.1f}m · xP {p['xp']:.1f}</div>"
             f"<div class='popp {fdr_class(p)}'>{esc(p['next_opponent'])}</div>"
             f"<div class='pmeta'>Next 3 GW: {n3:.1f} · Own {p['selected_by_percent']:.1f}%</div>"
-            f"{f'<div class=pmeta>{esc(note)}</div>' if note else ''}</div>",
+            f"{f'<div class=pmeta>{esc(note)}</div>' if note else ''}"
+            f"{f'<div class=pwarn>{esc(warn)}</div>' if warn else ''}</div>",
             unsafe_allow_html=True)
         st.button("open", key=f"cbtn_{ctx}_{key}", on_click=actions.on_card_click, args=(ctx, int(p["id"])),
                   help=f"{p['full_name']} · open profile")

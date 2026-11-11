@@ -10,8 +10,39 @@ from functools import lru_cache
 from . import config as C
 
 
+_KNOWN: dict = {}                                         # code -> verified url (or None), filled by face_url
+_POOL = ThreadPoolExecutor(max_workers=6, thread_name_prefix="faces")
+_QUEUED: set = set()
+
+
 @lru_cache(maxsize=8192)
 def face_url(code) -> str | None:
+    """Checked photo URL (blocks on the first lookup of a player; remembered afterwards)."""
+    r = _resolve(code)
+    _KNOWN[code] = r
+    return r
+
+
+def face_url_nowait(code) -> str | None:
+    """Instant: the verified URL if we already know it, otherwise the first candidate while a background thread verifies it
+    (so a long player grid never waits on the network)."""
+    if code in _KNOWN:
+        return _KNOWN[code]
+    if code not in _QUEUED:
+        _QUEUED.add(code)
+        _POOL.submit(face_url, code)
+    return C.FACE_URLS[0].format(code=code)
+
+
+def prefetch(codes) -> None:
+    """Verify many players' photos in the background (fire and forget)."""
+    for c in dict.fromkeys(codes):
+        if c is not None and c not in _KNOWN and c not in _QUEUED:
+            _QUEUED.add(c)
+            _POOL.submit(face_url, c)
+
+
+def _resolve(code) -> str | None:
     """The first photo URL that exists for this player code, the first one if the network can't be checked, or None
     if every candidate is missing (the caller then shows a plain silhouette)."""
     import os

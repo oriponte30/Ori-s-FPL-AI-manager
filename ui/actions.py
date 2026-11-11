@@ -499,7 +499,8 @@ def open_rival_by_entry(entry: int, gw: int):
 
 def open_market(pos: str):
     ss = st.session_state
-    ss.view, ss.market_pos, ss.db_limit = "market", pos, 24
+    ss.view, ss.market_pos, ss.db_limit = "market", pos, 12
+    ss.mk_posp = pos
 
 
 def close_market():
@@ -551,30 +552,58 @@ def sell_player(pid: int):
     flash(f"{name} sold. Click ➕ on the pitch to pick a replacement." if ok else msg, "💸" if ok else "❌")
 
 
+def toggle_club(key: str, team: int):
+    """Add/remove one club from a club filter (an empty list means every club)."""
+    cur = list(st.session_state.get(key, []))
+    cur.remove(team) if team in cur else cur.append(team)
+    st.session_state[key] = cur
+    st.session_state.db_limit = 12
+
+
+def clear_clubs(key: str):
+    st.session_state[key] = []
+    st.session_state.db_limit = 12
+
+
+def _over_note(sq) -> str:
+    return f" Over budget by £{abs(sq.bank):.1f}m: free up money before the deadline." if sq.bank < -1e-9 else ""
+
+
+def _next_open_position(sq, current: str | None) -> str | None:
+    """Where to carry on after a signing: stay while this position still has an empty slot, else the first position with one."""
+    open_pos = [v["pos"] for v in sq.vacancies]
+    if not open_pos or current in open_pos:
+        return current if open_pos else None
+    return min(open_pos, key=lambda x: C.POS_RANK.get(x, 9))
+
+
 def sign_player(pid: int):
     ss = st.session_state
     name = players().at[pid, 'web_name']
-    ok, msg = ss.squad.transfer_in(pid, ss.score)
+    ok, msg = ss.squad.transfer_in(pid, ss.score, allow_over=True)     # not enough money is a warning, not a wall
     if ok:
         ss.selected = None
         complete = not ss.squad.vacancies
         if complete:
-            ss.view, ss.page = None, PAGE_SQUAD
+            ss.view, ss.page = None, PAGE_SQUAD                          # 15 players: straight back to the squad
+        elif ss.view == "market":
+            ss.market_pos = ss.mk_posp = _next_open_position(ss.squad, ss.market_pos)   # stay if this position still has a gap, else jump to the one that has
+            ss.db_limit = 12
         if complete and ss.is_draft:
             ss.squad.mark_as_baseline()               # a fresh draft, not a real transfer history
-            flash(f"{name} added — squad complete! Explore the AI Lab whenever you're ready.", "🎉")
+            flash(f"{name} added, squad complete!{_over_note(ss.squad)}", "🎉" if ss.squad.bank >= 0 else "💸")
         else:
-            flash(f"{name} added to your squad.", "➕")
+            flash(f"{name} added to your squad.{_over_note(ss.squad)}", "➕" if ss.squad.bank >= 0 else "💸")
     else:
         flash(msg, "❌")
 
 
 def replace_player(out_id: int, in_id: int):
     ss = st.session_state
-    ok, msg = ss.squad.replace(out_id, in_id, ss.score)
+    ok, msg = ss.squad.replace(out_id, in_id, ss.score, allow_over=True)
     if ok:
         p = players()
-        flash(f"{p.at[out_id, 'web_name']} → {p.at[in_id, 'web_name']}", "🔁")
+        flash(f"{p.at[out_id, 'web_name']} → {p.at[in_id, 'web_name']}.{_over_note(ss.squad)}", "🔁" if ss.squad.bank >= 0 else "💸")
         ss.selected, ss.view, ss.page = None, None, PAGE_SQUAD
     else:
         flash(msg, "❌")

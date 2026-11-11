@@ -19,9 +19,10 @@ from .components import (move_row_html, breakdown_html, draw_squad, esc, face_ht
                          wide_button)
 
 POS_NAMES = {"GKP": "🧤 Goalkeepers", "DEF": "🛡️ Defenders", "MID": "🪄 Midfielders", "FWD": "⚔️ Forwards"}
-SORTS = {"Expected points (next GW)": "xp", "Expected points (planning horizon)": "plan", "Price": "now_cost",
-         "Ownership %": "selected_by_percent", "Form (recent weighted)": "pts_recent", "Value (xP per £m)": "value",
-         "Team": "team_name"}
+SORTS = {"xP next GW": "xp", "xP horizon": "plan", "Price": "now_cost", "Ownership": "selected_by_percent",
+         "Form": "pts_recent", "Value": "value"}
+POS_ICON = {"GKP": "🧤", "DEF": "🛡️", "MID": "🪄", "FWD": "⚔️"}
+BADGE = "https://resources.premierleague.com/premierleague/badges/70/t{code}.png"
 
 
 def fdr_dot(d) -> str:
@@ -40,6 +41,9 @@ def squad_page(out, players, horizon):
     pos_of = players["position"].to_dict()
     complete = len(sq.ids) == C.SQUAD_SIZE and not sq.vacancies
     shot_page.panel(out, players)
+    if sq.bank < -1e-9:
+        st.error(f"💸 Not enough budget: this squad is £{abs(sq.bank):.1f}m over. FPL won't accept it until you free up money "
+                 "(swap a player for a cheaper one).")
 
     if complete:
         plan = plan_scores(players, horizon)
@@ -517,6 +521,48 @@ def _normal_result(res, players, sq, out):
 # =============================================================================================================
 # Player database / sleepers / market
 # =============================================================================================================
+def sort_controls(prefix: str) -> tuple[str, bool]:
+    """Modern sort bar: pills for what to sort by and a High/Low switch. Returns (sort label, descending)."""
+    first = next(iter(SORTS))
+    with st.container(key=f"sortbar_{prefix}"):
+        a, b = st.columns([5, 1.7], vertical_alignment="center")
+        with a:
+            label = st.pills("Sort by", list(SORTS), default=first, key=f"{prefix}_sortp", label_visibility="collapsed")
+        with b:
+            direction = st.segmented_control("Order", ["High ↓", "Low ↑"], default="High ↓", key=f"{prefix}_dirp",
+                                             label_visibility="collapsed")
+    return label or first, direction != "Low ↑"
+
+
+def club_picker(players: pd.DataFrame, prefix: str) -> list:
+    """Pick which clubs to keep: a button that opens a grid of every club with its badge. Empty selection = all clubs."""
+    ss = st.session_state
+    key = f"{prefix}_clubs"
+    if key not in ss:
+        ss[key] = []
+    clubs = players.drop_duplicates("team")[["team", "team_name", "team_short", "team_code"]].sort_values("team_name")
+    names = dict(zip(clubs["team"], clubs["team_short"]))
+    sel = [t for t in ss[key] if t in names]
+    label = ("🛡️ All clubs" if not sel else f"🛡️ {names[sel[0]]}" if len(sel) == 1 else f"🛡️ {len(sel)} clubs kept")
+    with st.popover(label, width="stretch"):
+        h1, h2 = st.columns([3, 1.2], vertical_alignment="center")
+        h1.markdown("<div class='club-h'>Keep only these clubs<span>tap to select · none selected shows every club</span></div>",
+                    unsafe_allow_html=True)
+        with h2:
+            st.button("Show all", key=f"{prefix}_clubs_all", on_click=actions.clear_clubs, args=(key,), disabled=not sel, width="stretch")
+        cols = st.columns(4)
+        for i, r in enumerate(clubs.itertuples()):
+            on = r.team in sel
+            with cols[i % 4]:
+                with st.container(key=f"card_club_{prefix}_{r.team}"):
+                    st.markdown(f"<div class='club-tile {'on' if on else ''}'>"
+                                f"<img src='{BADGE.format(code=int(r.team_code))}' loading='lazy' alt=''>"
+                                f"<b>{esc(r.team_short)}</b><span>{esc(r.team_name)}</span></div>", unsafe_allow_html=True)
+                    st.button("club", key=f"cbtn_club_{prefix}_{r.team}", on_click=actions.toggle_club, args=(key, int(r.team)),
+                              help=r.team_name)
+    return sel
+
+
 def _filter_sort(df, query, sort_label, descending, limit=None):
     if query:
         q = actions.norm(query)
@@ -528,31 +574,28 @@ def _filter_sort(df, query, sort_label, descending, limit=None):
     return df if limit is None else df.head(limit)
 
 
-def _card_grid(df, ctx, show_pos=True, dim_fn=None, note_fn=None):
-    images.warm(df["code"].tolist() if "code" in df else [])
+def _card_grid(df, ctx, show_pos=True, dim_fn=None, note_fn=None, warn_fn=None):
+    images.prefetch(df["code"].tolist() if "code" in df else [])          # verified in the background, never blocks the page
     n = 2 if st.session_state.get("phone") else 4
     cols = st.columns(n)
     for idx, p in enumerate(_rows(df)):
         with cols[idx % n]:
             market_card(p, str(p["id"]), ctx, show_pos=show_pos, dim=bool(dim_fn and dim_fn(p)),
-                        note=note_fn(p) if note_fn else "")
+                        note=note_fn(p) if note_fn else "", warn=warn_fn(p) if warn_fn else "")
 
 
 def db_page(out, players):
     ss = st.session_state
     st.markdown("### 📖 Full Player Database")
-    c1, c2, c3 = st.columns([1.4, 1.6, 1.6])
+    c1, c2, c3 = st.columns([1.6, 1.2, 1.6], vertical_alignment="bottom")
     with c1:
         pos_f = st.multiselect("Position", list(C.POS_RANK), default=list(C.POS_RANK), key="db_pos")
     with c2:
-        teams = st.multiselect("Team", sorted(players["team_name"].unique()), key="db_team")
+        teams = club_picker(players, "db")
     with c3:
-        query = st.text_input("🔍 Search name", key="db_search")
-    c4, c5, c6, c7 = st.columns([1.6, 1.3, 1.3, 1])
-    with c4:
-        sort_label = st.selectbox("Sort by", list(SORTS), key="db_sort")
-    with c5:
-        desc = st.selectbox("Order", ["High to low", "Low to high"], key="db_dir") == "High to low"
+        query = st.text_input("Search", key="db_search", placeholder="🔍 Search a player…", label_visibility="collapsed")
+    sort_label, desc = sort_controls("db")
+    c6, c7 = st.columns([3, 1.2], vertical_alignment="center")
     with c6:
         max_price = st.slider("Max price (£m)", 3.9, float(players["now_cost"].max()), float(players["now_cost"].max()),
                               0.1, key="db_price")
@@ -561,7 +604,7 @@ def db_page(out, players):
 
     df = players[players["position"].isin(pos_f) & (players["now_cost"] <= max_price)]
     if teams:
-        df = df[df["team_name"].isin(teams)]
+        df = df[df["team"].isin(teams)]
     if only_av:
         df = df[df["available_next"] & (df["chance_next"] >= 75)]
     df = _filter_sort(df, query, sort_label, desc)
@@ -570,7 +613,7 @@ def db_page(out, players):
     shown = df.head(ss.db_limit)
     _card_grid(shown, "db")
     if len(df) > ss.db_limit:
-        wide_button(f"Show more ({len(df) - ss.db_limit} left)", on_click=lambda: ss.update(db_limit=ss.db_limit + 24))
+        wide_button(f"Show more ({len(df) - ss.db_limit} left)", on_click=lambda: ss.update(db_limit=ss.db_limit + 12))
 
 
 def sleepers_page(out, players):
@@ -588,38 +631,62 @@ def sleepers_page(out, players):
 
 
 def market_page(out, players):
+    _market_body(players)
+
+
+@st.fragment
+def _market_body(players):
+    """The whole transfer market is one fragment: sorting, searching and picking clubs redraw just this block, not the whole app."""
     ss, sq = st.session_state, st.session_state.squad
-    pos = ss.market_pos
-    st.markdown(f"## 🛒 Transfer Market — {POS_NAMES.get(pos, pos)}")
-    st.caption(f"Bank: **£{sq.bank:.1f}m** · you can afford players up to this price (unaffordable ones are dimmed).")
-    c0, c1, c2, c3, c4 = st.columns([1, 1.5, 1.2, 1.1, 1.2])
+    if ss.view != "market" or ss.get("selected") is not None or sq is None:
+        st.rerun()                                          # a click changed something outside the fragment: redraw the page
+    images.prefetch(players["code"].tolist())
+    pos = ss.market_pos if ss.market_pos in C.POS_RANK else "MID"
+    openn = Counter(v["pos"] for v in sq.vacancies)
+    over = sq.bank < -1e-9
+    st.markdown(f"<div class='mk-head'><div class='t'>🛒 Transfer Market</div>"
+                f"<div class='bank {'neg' if over else ''}'>Bank <b>£{sq.bank:.1f}m</b></div></div>", unsafe_allow_html=True)
+    if over:
+        st.warning(f"💸 Not enough budget: you're £{abs(sq.bank):.1f}m over. You can still make moves here, but this team isn't valid "
+                   "on FPL until you free up money.")
+    c0, c1 = st.columns([1, 4], vertical_alignment="center")
     with c0:
         wide_button("⬅️ Back to pitch", on_click=actions.close_market)
     with c1:
-        query = st.text_input("🔍 Search player", key="mk_search")
-    with c2:
-        sort_label = st.selectbox("Sort by", list(SORTS), key="mk_sort")
-    with c3:
-        desc = st.selectbox("Order", ["High to low", "Low to high"], key="mk_dir") == "High to low"
-    with c4:
-        aff_only = st.toggle("Affordable only", value=False, key="mk_aff")
+        if ss.get("mk_posp") not in C.POS_RANK:
+            ss["mk_posp"] = pos
+        picked = st.segmented_control("Position", list(C.POS_RANK), key="mk_posp", label_visibility="collapsed",
+                                      format_func=lambda x: f"{POS_ICON[x]} {x}" + (f" · {openn[x]} open" if openn.get(x) else ""))
+    if picked and picked != pos:
+        pos = ss.market_pos = picked
+        ss.db_limit = 12
+    d1, d2, d3 = st.columns([2.2, 1.2, 1.2], vertical_alignment="center")
+    with d1:
+        query = st.text_input("Search", key="mk_search", placeholder="🔍 Search a player…", label_visibility="collapsed")
+    with d2:
+        clubs = club_picker(players, "mk")
+    with d3:
+        aff_only = st.toggle("Within budget", value=False, key="mk_aff")
+    sort_label, desc = sort_controls("mk")
 
     mk = players[(players["position"] == pos) & (~players["id"].isin(sq.ids)) & players["available_next"]]
+    if clubs:
+        mk = mk[mk["team"].isin(clubs)]
     mk = _filter_sort(mk, query, sort_label, desc)
     club = Counter(players.at[i, "team"] for i in sq.ids)
 
-    def reason(p):
-        if p["now_cost"] > sq.bank + 1e-9:
-            return f"Needs £{p['now_cost'] - sq.bank:.1f}m more"
-        if club.get(p["team"], 0) >= C.CLUB_LIMIT:
-            return "3-player club limit"
-        return ""
+    def blocked(p):
+        return "3-player club limit" if club.get(p["team"], 0) >= C.CLUB_LIMIT else ""
+
+    def short(p):
+        return f"💸 £{p['now_cost'] - sq.bank:.1f}m over budget" if p["now_cost"] > sq.bank + 1e-9 else ""
     if aff_only:
-        mk = mk[[reason(p) == "" for p in _rows(mk)]]
+        mk = mk[[short(p) == "" and blocked(p) == "" for p in _rows(mk)]]
+    st.caption(f"{len(mk)} {pos} players" + (f" · {len(clubs)} club{'s' if len(clubs) != 1 else ''} kept" if clubs else ""))
     shown = mk.head(ss.db_limit)
-    _card_grid(shown, "mkt", show_pos=False, dim_fn=lambda p: reason(p) != "", note_fn=reason)
+    _card_grid(shown, "mkt", show_pos=False, dim_fn=lambda p: blocked(p) != "", note_fn=blocked, warn_fn=short)
     if len(mk) > ss.db_limit:
-        wide_button(f"Show more ({len(mk) - ss.db_limit} left)", on_click=lambda: ss.update(db_limit=ss.db_limit + 24))
+        wide_button(f"Show more ({len(mk) - ss.db_limit} left)", on_click=lambda: ss.update(db_limit=ss.db_limit + 12))
 
 
 # =============================================================================================================
@@ -631,12 +698,14 @@ def _transfer_panel(pid, p, players, sq):
     has_slot = any(v["pos"] == pos for v in sq.vacancies)
     chip = sq.active_chip
     if has_slot:
-        ok, msg = sq.check_in(pid)
+        ok, msg = sq.check_in(pid, allow_over=True)
         after = sq.can_afford(pid)
         wide_button(f"➕ Sign {p['web_name']} (£{p['now_cost']:.1f}m) · bank after £{after:.1f}m", type="primary",
                     disabled=not ok, on_click=actions.sign_player, args=(pid,))
         if not ok:
             st.caption(f"⚠️ {msg}")
+        elif after < -1e-9:
+            st.warning(f"💸 Not enough budget: you'd be £{abs(after):.1f}m over. You can still sign him, but the team isn't valid on FPL until you free up money.")
         return
     same = sorted([i for i in sq.ids if players.at[i, "position"] == pos], key=lambda i: players.at[i, "xp"])
     if not same:
@@ -644,7 +713,7 @@ def _transfer_panel(pid, p, players, sq):
         return
     sel = st.selectbox(f"Replace which {pos}?", same, key=f"rep_{pid}",
                        format_func=lambda i: f"{players.at[i, 'web_name']} · sell £{sq.selling.get(i, players.at[i, 'now_cost']):.1f}m · xP {players.at[i, 'xp']:.1f}")
-    ok, msg = sq.check_in(pid, sel)
+    ok, msg = sq.check_in(pid, sel, allow_over=True)
     after = sq.can_afford(pid, sel)
     after_ids = (set(sq.ids) - {sel}) | {pid}
     n = len(after_ids - set(sq.baseline_ids))
@@ -655,6 +724,8 @@ def _transfer_panel(pid, p, players, sq):
     wide_button("🔁 Confirm transfer", type="primary", disabled=not ok, on_click=actions.replace_player, args=(sel, pid))
     if not ok:
         st.caption(f"⚠️ {msg}")
+    elif after < -1e-9:
+        st.warning(f"💸 Not enough budget: you'd be £{abs(after):.1f}m over. You can still make the move, but the team isn't valid on FPL until you free up money.")
 
 
 def profile_page(pid, out, players):

@@ -148,8 +148,9 @@ class Squad:
         gain = self.selling.get(out_id, self._cost.get(out_id, 0.0)) if out_id is not None else 0.0
         return round(self.bank + gain - self._cost[in_id], 1)
 
-    def check_in(self, in_id: int, out_id: int | None = None) -> tuple[bool, str]:
-        """Can this player be brought in (optionally replacing out_id)? Pure check, no changes."""
+    def check_in(self, in_id: int, out_id: int | None = None, allow_over: bool = False) -> tuple[bool, str]:
+        """Can this player be brought in (optionally replacing out_id)? Pure check, no changes.
+        allow_over: a move that costs more than the bank is allowed (the squad is then flagged as over budget)."""
         if in_id in self.ids:
             return False, "Already in your squad."
         rest = [i for i in self.ids if i != out_id]
@@ -157,16 +158,16 @@ class Squad:
             return False, f"You can't have more than {C.CLUB_LIMIT} players from the same club."
         if out_id is not None and self._pos[out_id] != self._pos[in_id]:
             return False, f"Pick a {self._pos[in_id]} to replace."
-        if self.can_afford(in_id, out_id) < -1e-9:
+        if not allow_over and self.can_afford(in_id, out_id) < -1e-9:
             return False, f"Over budget by £{abs(self.can_afford(in_id, out_id)):.1f}m."
         return True, ""
 
-    def transfer_in(self, pid: int, score: dict) -> tuple[bool, str]:
+    def transfer_in(self, pid: int, score: dict, allow_over: bool = False) -> tuple[bool, str]:
         """Fill an empty slot of the player's position."""
         vac = next((v for v in self.vacancies if v["pos"] == self._pos[pid]), None)
         if vac is None:
             return False, f"No empty {self._pos[pid]} slot. Sell a {self._pos[pid]} first, or use Replace."
-        ok, msg = self.check_in(pid)
+        ok, msg = self.check_in(pid, allow_over=allow_over)
         if not ok:
             return False, msg
         self.ids.append(pid)
@@ -177,8 +178,8 @@ class Squad:
         self._norm(score)
         return True, "Signed."
 
-    def replace(self, out_id: int, in_id: int, score: dict) -> tuple[bool, str]:
-        ok, msg = self.check_in(in_id, out_id)
+    def replace(self, out_id: int, in_id: int, score: dict, allow_over: bool = False) -> tuple[bool, str]:
+        ok, msg = self.check_in(in_id, out_id, allow_over=allow_over)
         if not ok:
             return False, msg
         slot = self.info.pop(out_id)
