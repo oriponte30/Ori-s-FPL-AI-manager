@@ -1,158 +1,208 @@
-# Retro Desk FC — The 1990s Manager's Desk
+# Ori's AI FPL manager (v3)
 
-A fast, statistically honest football management sim wrapped in a 1990s
-manager's-desk aesthetic: Teletext/CRT monitors for tables and live tickers,
-manila dossiers and thermal faxes for players, scouts and job offers, and a
-magnetic tactics board. One turn = one matchweek; a full 30-week season plays
-in a couple of minutes of clicking.
-
-```bash
-npm install
-npm run dev        # play at http://localhost:5173
-npm test           # match-engine sanity + full season/rollover tests
-npm run typecheck  # tsc --noEmit (strict)
-```
-
-Saves go to `localStorage` automatically after every action (the disk icon in
-the header turns red if the browser refuses the write).
-
-## How to play
-
-1. **Pick a country** (England, Spain, Italy, Germany, France) and request job offers.
-2. **Choose 1 of 3 faxed offers** from the five balanced Tier 3 archetypes
-   (Fallen Giant, Tiny Underdog, Youth Gamble, Volatile Owner, Cult Club), or open
-   the tucked-away *Free Pick* to take any club.
-3. **Tactics & Squad (2):** formation (each shape keeps its own familiarity), the
-   four Team Dials, per-slot Role + Duty + an individual **instruction** (hold up
-   the ball, overlap, shoot on sight…), magnets for the XI, faces for the bench and
-   reserves. Click anyone to open his card with stats, form, fitness and morale,
-   compared against the XI player he'd replace, and start him in one click. The
-   **Roster** sub-tab lists everyone with potential, value, wage, contract and status.
-4. **Transfers & Scouting (3):** the Chief Scout's **shortlist** (refreshed every
-   four weeks; a better scout finds more, better names and hidden gems), the full
-   market, free agents (signing bonus, and good players snub small clubs), loans,
-   scouting and youth intake.
-5. **Club & Finances (4):** bank, wage bill, cash flow, facilities, board, fans and
-   staff hiring. Staff look at your club: the best won't come to a small one, a
-   half-star above your level wants a premium, and hiring costs a signing-on fee
-   plus the outgoing man's pay-off.
-6. **Matchday (1):** the week runs *prep → matchday → the morning after*.
-   **KICK OFF** plays the week and you watch each of your games live (1×/2×/4×/skip,
-   your goals green, theirs red, subs and tactical changes as they happen), with
-   stats only at full time. The morning after has the recovery session, a press
-   conference and a once-a-week one-on-one drill. **QUICK SIM ×5** skips ahead
-   and stops if something urgent arrives.
-7. **The paper:** headlines crawl across the top of the desk; click it (or press
-   `N`) for the full localised broadsheet.
-
-The fax machine rings and opens itself for urgent paperwork (bids for your
-players, swap proposals, job offers, the sack). Other clubs bid during the
-windows; accept, reject or name your price, and they'll meet it, come back
-with a final offer, or walk away. Dressing-room dilemmas pop up on their own.
-
-Keyboard: `1`–`4` switch screens, `N` opens the paper, `F` the fax machine.
-
-## Architecture
+Streamlit app: load your FPL team, see expected points (xP) for every player, and let an optimiser suggest
+transfers, chips and captaincy.
 
 ```
-src/engine/      pure TypeScript simulation (zero React imports)
-src/store/       Zustand store: clone → run engine → commit, persisted to localStorage
-src/components/  React UI (desk shell, CRT monitor, screens, dossiers, faxes)
-src/types/       shared domain types
-src/data/        name pools, 30 nationalities, playstyles, injuries, formations, archetypes
+pip install -r requirements.txt
+streamlit run app.py
 ```
 
-* **Flat, normalised state.** `players`, `clubs`, `staff`, `leagues` are
-  `Record<string, …>` lookups; no nested `.find()` loops inside the sim.
-* **Active vs shadow countries.** Only the active nation's three tiers (48
-  clubs) are simulated match-by-match, plus its domestic cup and the European
-  Cup. The other four Tier 1s are **shadow leagues** resolved in one Poisson
-  pass at season end (`shadowLeagueEngine.ts`).
-* **Performance.** A matchweek (24 league games + cup + European ties + weekly
-  progression for ~1,100 players) runs in roughly 10–20 ms; the time of the last
-  sim is shown on the Matchday screen. The engine JIT is warmed on world
-  generation and save load.
-
-### Match engine (`src/engine/matchEngine.ts`)
-
-~100 discrete possessions per match:
-
-1. **Midfield battle** — weighted Passing/Dribbling/Physical control vs
-   Defending/Physical/Pace resistance, modified by dials, roles, duties,
-   familiarity, live fitness, morale and home advantage → who owns the
-   possession (this *is* the possession %).
-2. **Chance creation** — a creator is picked by role/focus weights and tested
-   against the defensive block; success produces a shot type with an xG
-   (0.03 long shot … 0.48 one-on-one, 0.76 penalty) and the creator is credited
-   that exact xA.
-3. **Shot resolution** — finishing (Shooting + form + Clutch/Poacher…) vs the
-   keeper's Reflexes/Positioning/Handling → goal, saved, blocked or off target.
-
-Calibration (`npm run sim:calibrate`, neutral venue, 300 matches each):
-
-| Match-up | Win | Draw | Loss | Goals/game |
-|---|---|---|---|---|
-| 85 v 55 | ~95% | ~4% | ~1% | 4.3–0.5 |
-| 75 v 62 | ~67% | ~19% | ~14% | 2.4–0.9 |
-| 70 v 70 | ~38% | ~23% | ~39% | 1.5–1.5 |
-| 58 v 80 | ~4% | ~10% | ~86% | 0.7–3.3 |
-
-### Phase 2 hooks (Key-Moments gameplay — not playable yet)
-
-`matchCore()` is a generator that **yields** a `KeyMomentEvent` for each
-high-leverage chance (xG ≥ 0.20; one-on-ones, counters, crosses, set pieces;
-max 5 per match) and accepts a `KeyMomentOutcome` (`GOAL | SAVED | MISSED |
-CLEARED`) back.
-
-* `MatchSimulationMode = 'AUTO_SIM' | 'KEY_MOMENTS_HOOK'`
-* `simulateMatch(home, away, { mode, onKeyMoment }, rng)` — sync resolver;
-  returning `undefined` falls back to the probabilistic outcome.
-* `simulateMatchAsync(home, away, ctx, rng, resolver)` — awaits a Promise, ready
-  for a 10–15 s 2D mini-game canvas.
-* Every result carries the ordered `MatchEvent[]` (with flagged key moments)
-  and `keyMoments[]`. Phase 1 runs `AUTO_SIM` and shows the highlights (★) in
-  the CRT ticker.
-
-## Systems at a glance
-
-| System | Where |
+## Layout
+| Path | What |
 |---|---|
-| World, 5 nations, 3 job offers, Golden Ticket (2.5%) | `worldGenerator.ts`, `playerGenerator.ts` |
-| Career curves (Standard / Late Bloomer / Early Peaker / Ageless / Flop) | `progressionEngine.ts` |
-| Weekly XP = AgeCurve × Minutes × Rating × Headroom × Coach★ × Morale | `progressionEngine.ts` |
-| Offset perceived PA (no midpoint exploit), fax clarity by scout ★ | `scoutingEngine.ts` |
-| Valuation, bids/counters, strict loan AI, rare trades, release clauses | `transferEngine.ts` |
-| Gates, TV money, wage caps (Spain), facility costs (Germany), red balance | `financeEngine.ts` |
-| Quarterly youth intake + superstar roll | `academyEngine.ts` |
-| Atmosphere, 5-level morale, dressing-room dilemmas, fan interest | `moraleEngine.ts` |
-| Fixtures, cup, European Cup, board/sacking, job offers, rollover | `seasonLoop.ts` |
-| Staff 1.0–5.0★ with hidden ceilings and organic drift | `staffGenerator.ts` |
-| Injuries: 4 tiers (Minor 55% / Moderate 30% / Serious 12% / Severe 3%), match + rare training risk scaled by fatigue, High Press, low Physical, Injury Prone / Glass Ankles; Physio cuts odds slightly and recovery by up to 25% at 5★ | `injuryEngine.ts`, `data/injuries.ts` |
-| World News: record & blockbuster transfers (all 5 nations), trophies, Tier 3 giant-killings, my-club stories (purple patch, serious injury, wonderkid debut, bigger clubs circling); archive capped at 60 | `newsEngine.ts`, `components/news/NewsTab.tsx` |
-| 30 nationalities with native name pools; senior squads ~55–65% domestic, youth ~70%; foreign imports weighted to big football nations with league-specific ties | `data/nationalities.ts` |
-| Unique worlds: fresh seed per career, randomised playstyles (stat skew, natural role, fitting traits), squad age/depth profiles, AI tactical identities (Catenaccio, Gegenpress, Long Ball…) and strength/reputation rolled within tier bounds | `data/playstyles.ts`, `worldGenerator.ts` |
-| AI ↔ AI transfer market across all five countries during windows | `transferEngine.ts` (`aiWorldTransfers`) |
-| The manager's week: phases, recovery session, press conference, one-on-one drills | `weekEngine.ts`, `data/drills.ts` |
-| Per-formation familiarity that only moves when matches are played | `familiarityEngine.ts` |
-| Player instructions and in-match substitutions / AI tactical changes | `data/instructions.ts`, `matchEngine.ts` |
-| Scout shortlist scaled by Chief Scout stars | `shortlistEngine.ts` |
-| Procedural portraits by nationality (memoised SVG) | `components/Face.tsx` |
+| `app.py` | Entry point: sidebar, routing between pages |
+| `core/` | Framework-free logic (unit-tested): `api`, `model` (xP), `optimizer`, `lineup`, `squad`, `team`, `history`, `pipeline`, `decision` (Roll-vs-Transfer gatekeeper), `auth` (accounts), `config` |
+| `ui/` | Streamlit layer: `styles` (CSS), `components` (cards, pitch), `pages`, `auth_pages` (login/signup, account panel), `actions` (callbacks), `data` (caching) |
+| `core/planner.py` | Fixture grid, chip signals, price watch (used by `ui/planner_pages.py`) |
+| `scripts/` | `ai_weekly.py`: the Beat-the-AI weekly job |
+| `tests/` | `test_core.py`, `test_app.py` (end-to-end with a synthetic FPL world, no internet needed) |
 
-## Play online (GitHub Pages)
+Run tests: `pip install -r requirements-dev.txt && pytest`.
+Run the app offline against the synthetic world: `streamlit run tests/run_fake_app.py`.
 
-`.github/workflows/deploy.yml` builds and publishes the game on every push to `main`.
+## Configuration
+* **Default team ID**: env var `FPL_DEFAULT_TEAM_ID` (falls back to 2783195). Signed-in accounts link their own team instead
+  (see "Accounts" below).
+* **Past seasons**: put `cleaned_players*.csv` files next to `app.py` (or in `./data`). Include the season in the file name
+  (e.g. `cleaned_players_2024-25.csv`); newer seasons count more (each older season × 0.7). Optional.
+* **Images**: `FACE_URLS` and `SHIRT_URL` in `core/config.py`. If FPL changes its image hosting, edit them there.
+  Faces fall back to a silhouette automatically.
+* **Model knobs**: `core/config.py` (half-life, horizon decay, finishing weight, strategies…). The recent-form half-life is
+  also adjustable in the sidebar.
+* **Accounts database**: env var `DATABASE_URL` (Postgres connection string) in production, or `FPL_AUTH_DB` to override the
+  local SQLite file path. See "Accounts" below.
 
-1. Push/upload the repo to GitHub (include `.github/workflows/deploy.yml` and `package-lock.json`).
-2. In the repo: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
-3. Open the **Actions** tab and wait for *Deploy to GitHub Pages* to go green
-   (re-run it once if it started before step 2).
-4. Play at `https://<your-user>.github.io/<repo-name>/`.
+## Accounts
+Everyone signs in with an email + password before they can use the app; each account remembers one FPL team ID, so nobody
+has to type it in every session. The account panel (sidebar, once signed in) lets you change or remove the linked team,
+or log out.
 
-Saves live in each player's own browser (localStorage), so no server is needed.
+* **No FPL account yet?** A signed-in account with no team ID linked gets a "🏗️ Build a team here" button instead of the
+  usual squad. It starts an empty 15-slot draft (£100.0m budget, no real FPL team required): fill each ➕ slot from the
+  market by hand, or click "🤖 Auto-build with AI" to have the optimiser draft the rest (or all of it) within budget,
+  keeping anything already picked. Once all 15 slots are filled it behaves like a normal loaded squad — My Squad, the
+  AI Lab, transfers — except there's nothing to sync back to the real FPL site (`core/squad.py: Squad.new_draft`).
+* **Forgot your password?** There is no email service, so every account gets a one-time **recovery code** at sign-up
+  (shown once, stored only as a salted hash). The login screen's "Forgot password" tab takes email + recovery code + a new
+  password, resets it and issues a fresh code. Accounts that predate this get one from the sidebar:
+  account panel -> "Password & recovery" -> "Generate new recovery code". That panel also has Change password, and
+  "Delete account" (asks for the password). Older databases are upgraded automatically (two nullable columns are added).
+* **Passwords** are never stored — only a salted PBKDF2-SHA256 hash (120,000 rounds, Python's stdlib `hashlib`, no extra
+  dependency). A login failure always shows the same generic "Incorrect email or password" message, so a wrong guess can't
+  reveal whether an email exists.
+* **Storage** is SQLite by default (`fpl_auth.db`, created automatically next to `app.py`) — nothing to set up locally.
+  Set the `DATABASE_URL` environment variable to a Postgres connection string
+  (`postgresql://user:pass@host/dbname`) and the app switches to Postgres with **no code changes**. Do this before a real
+  multi-user deployment: most free hosts wipe their filesystem on every redeploy, which would delete a SQLite file (and
+  every account in it) along with it; Postgres persists properly and handles concurrent users. A free Postgres database
+  (e.g. Supabase, Neon, Railway) is enough to start.
+* **`fpl_auth.db` is gitignored** — don't commit it (it holds real users' password hashes once the app is live).
+* Local dev needs nothing extra. A Postgres deployment additionally needs `psycopg2-binary` (commented out in
+  `requirements.txt` — uncomment it, or `pip install psycopg2-binary`, only when `DATABASE_URL` is set).
 
-## Dev scripts
+## How xP works
+For every player, every upcoming gameweek and every fixture (double gameweeks are summed, blanks are 0):
+1. **Form with gradual recency** – each past gameweek is weighted by `0.5^(age/half_life)` (default half-life 6 GWs), so the
+   whole season counts but recent matches count progressively more. Rates are shrunk towards a price-based prior and
+   past-season data when a player has few minutes.
+2. **Minutes** – chance of playing from news/status (return dates parsed), recent starts, injury gaps, rotation risk in DGWs.
+3. **Team strength** – a Maher-style attack/defence model fitted on real results. Each match's "goals" are a blend of real goals
+   and the match's **xG** (`TEAM_XG_WEIGHT`), so a stingy defence or sharp attack is recognised by chances, not just luck. The
+   defensive prior also uses the club's **goals/xGC conceded in past seasons** (fading as this season's games pile up).
+4. **Position-aware fixture difficulty** – for GKs/defenders a hard match is an opponent with a strong *attack*; for forwards and
+   attacking midfielders (blend by how attacking the mid is) a hard match is an opponent with a strong *defence*. Shown as a 1–5
+   tag on every card and used by the gatekeeper. A player's own club defence affects defenders/GKs only, never MID/FWD.
+5. **Goals/assists: skill or luck?** Goals far above xG are trusted only if past seasons confirm the player always outscores xG
+   (otherwise taken with limited weight); goals far below xG make a *cheap* player a rebound differential (pure xG) but a
+   pricey player is believed. Assists use the same rules and are scaled by how well the team converts its chances.
+6. **Set pieces** – penalties > corners > free kicks, modest, scaled by the club's attack and fading as the taker's own data grows.
+7. **Reliability** – a rotation-risk haircut (`RISK_AVERSION`) so a nailed-on player beats a coin-flip starter; the optimiser also
+   values unspent money slightly (`MONEY_VALUE`), so between equal defenders it picks the cheaper one.
+8. **Event expectations** – goals, assists, clean sheets, goals conceded, saves (exact Poisson expectations), bonus,
+   defensive contributions, cards/misc, each at FPL's points values.
+9. Early in the season it blends with FPL's own `ep_next`.
 
-* `npm run sim:season -- ENG 42` — headless 3-season career (prints tables, timings, save size)
-* `npm run sim:balance` — sacking rate and finishing positions per archetype on autopilot
-* `npm run sim:calibrate` — match-engine win/draw/loss table
-* `npm run sim:features` — nationality mix, injury tiers, tactical identities and a sample of the newspaper
+The optimiser (`scipy.optimize.milp`) maximises a planning-horizon score (default 3 GWs, 0.7 decay), counts −4 hits, respects
+budget (real selling prices), ≤3 per club, formations and your locks, and supports Wildcard, Free Hit (simulation),
+Triple Captain and Bench Boost.
+
+## Roll-vs-Transfer gatekeeper (`core/decision.py`)
+After the optimiser proposes transfers, `evaluate_transfer_decision(current_squad, proposed_squad, available_ft, players=...)`
+decides whether to **Execute** (all or only some of them) or **Roll** the free transfer, and explains why.
+
+```python
+from core.decision import evaluate_transfer_decision, GateParams
+d = evaluate_transfer_decision(squad, plan, free_transfers, players=out.df, next_gw=out.next_gw)
+d.execute, d.action      # True/False, "Execute"/"Roll"
+d.reason                 # explanation (markdown);  `execute, why = d` also works
+d.transfers, d.deferred  # what to do now / what to hold back
+```
+
+What it weighs (all tunable in `core/config.py`, the AI Lab "Roll-vs-Transfer engine" panel, or `GateParams`):
+1. **Multi-gameweek xP** – best XI + captain re-picked every week over the next 4 GWs (slightly discounted), current vs proposed squad.
+2. **Hits and partial execution** – every subset of the proposed transfers is tested; each transfer beyond your free ones costs 4 points
+   (plus a 1 xP safety margin), so "just the priority transfer, no hit" is compared with "all of them, −8".
+3. **Flexibility value** – keeping a free transfer is worth `GATE_FLEX_BASE` (1.75 xP) with diminishing returns for each further one,
+   or the plan-specific value of doing the rest next week without a hit, whichever is larger.
+4. **Good-enough threshold** – if the best move nets less than `GATE_MIN_GAIN` (2.0 xP) the squad is kept. The bar relaxes when your
+   free-transfer bank is already full (a transfer would be wasted anyway).
+5. **Fixture timing (wait a week)** – using the position-aware difficulty: no selling a fit player with an easy next fixture unless
+   the replacement is a premium captaincy option; no buying a player who has a blank, a hard fixture for his position, or an xP
+   dip this week unless he still scores about as much as the player he replaces or that player can't play. The explanation says
+   "wait a week for X … buy him for GWn instead" and the free transfer is banked. Rolling is credited with the deferred purchase.
+6. **Structural shifts and BGW/DGW** – combos where one move only pays because it funds another are flagged; blank or double
+   gameweeks in the next 2–4 weeks multiply the value of a banked transfer (growing exponentially as they get closer, scaled by
+   how many of your starters are affected).
+Chips: Wildcard / Free Hit bypass the gate; Triple Captain / Bench Boost are valued in the current week.
+
+## 🏆 Beat the AI (virtual manager league)
+A virtual manager plays the real rules and is scored with real FPL points; every account with a linked team ID is compared
+with it over the same gameweeks (page "🏆 Beat the AI").
+
+* **Rules it follows** (`core/ai_manager.py`, audited before every save): fresh £100.0m squad (2/5/5/3, ≤3 per club), 1 free
+  transfer a week banked up to 5, −4 per extra transfer, selling price = half of any rise, Wildcard / Free Hit / Triple Captain /
+  Bench Boost once each per half-season (second set opens at GW20), Free Hit squads revert, WC/FH weeks don't use or add a transfer.
+* **Weekly move** = the app's optimiser + Roll-vs-Transfer gatekeeper (the same engine as the AI Lab).
+* **Chip timing**: each chip fires when its projected gain clears a bar (`AI_CHIP_BARS` in `core/config.py`) that falls as the
+  half-season's last gameweek (GW19 / GW38) nears, and only if this week is (about) the best of the visible look-ahead —
+  so Triple Captain waits for a double gameweek, Free Hit for a blank. When there are as many chips left as weeks left, it plays them.
+* **Scoring** (`core/scoring.py`): captain / vice, Triple Captain, Bench Boost, automatic substitutions (formation-safe), hits.
+* **Weekly job**: `scripts/ai_weekly.py`, run hourly by `.github/workflows/ai_weekly.yml`. It scores finished gameweeks and,
+  inside the last 30h before a deadline, (re)decides the next one; after the deadline nothing can change. It needs the
+  `DATABASE_URL` repository secret (same Postgres as the app). If the job is missed, the page itself runs one cycle when someone
+  opens it (at most every 10 min), and missed gameweeks roll the squad forward like a manager who didn't log in.
+
+## More features
+* **Stay signed in**: logging in sets a 30-day cookie holding a random token (only its SHA-256 hash is stored in the database,
+  table `sessions`). Refreshing the page signs you straight back in; logging out, changing your password, resetting it or
+  deleting the account revokes the tokens. If the browser blocks cookies the app just asks for a login after a refresh.
+* **Login lockout**: 5 wrong passwords (or wrong recovery codes) for the same email lock further guesses for 15 minutes
+  (table `auth_attempts`, shared by every server process). The error message never says whether the email exists.
+* **📅 Fixtures** (`core/planner.py`): colour-coded difficulty grid for every club, easiest run first, double gameweeks outlined
+  and blanks marked. **🎯 Chips**: per upcoming gameweek, what Triple Captain / Bench Boost would add for *your* squad and how many
+  starters a Free Hit would repair, plus known double / blank gameweeks further ahead. **💰 Prices**: a rough rise / fall
+  watch from this gameweek's net transfers relative to ownership (FPL's real formula is secret, so it is a hint only).
+* **📝 Moves checklist** (My Squad): the transfers, chip, captain, XI and bench to copy onto the official FPL site, with a link to
+  its transfers page. The app never writes to your FPL team.
+* **Tests in CI**: `.github/workflows/tests.yml` runs `pytest` on every push and pull request.
+
+## Newer pages and tools
+
+- **Squad tab**: captain picker (best 5 options, one-click "Make captain"), squad-health banner (injuries, rotation risk, blank gameweeks), share-your-team image.
+- **🗓️ Plan**: multi-week transfer planner (suggest a plan, edit it by hand, save it; saved plans reload on your next visit).
+- **📅 Season**: your season so far, transfer audit, captaincy audit, and a mini-league spy comparing your captain and squad with your rivals.
+- **Player database**: pick 2-4 players for a side-by-side comparison.
+- **Beat the AI**: a "How accurate is the model?" report card.
+- **🌙 Dark mode** toggle at the top of the sidebar.
+
+### Deadline alerts by email or WhatsApp
+
+Each user switches them on in **Account, Deadline alerts**: one box, where they type an email address (it starts as their account
+email) or a phone number (the alerts then arrive on WhatsApp). They get a welcome message with what to expect, a "send a test"
+button, and a switch-off button. About 24 hours and 3 hours before each deadline they get a short message: transfers or roll,
+captain, injury news.
+
+Setup (the sender settings are the same secrets the sign-in codes use, see the last section):
+
+1. **Email**: add `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` (Gmail: use an "App password").
+2. **WhatsApp** (optional): a Twilio account with `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_WHATSAPP_FROM`
+   (`+14155238886` is Twilio's free sandbox number). With the sandbox, every phone first sends the sandbox's "join <words>" message
+   to that number once. A production sender needs Meta's approval of the message template.
+3. Put the same values (and `DATABASE_URL`, optionally `APP_URL`) in GitHub, Settings, Secrets and variables, Actions.
+
+`.github/workflows/alerts.yml` runs hourly and sends once per user, per kind, per gameweek. A channel that isn't configured is
+simply skipped, so email-only works fine.
+
+## Deploying
+Streamlit Community Cloud / any host: push this folder, set the main file to `app.py`. The FPL API is public; the model is
+cached for 10 minutes and shared across users. For more than a handful of users, set `DATABASE_URL` to a Postgres database
+first (see "Accounts" above) — without it, accounts live in a local SQLite file that most free hosts erase on redeploy.
+
+## Known limitations
+* The FPL API has no per-team penalty or corner counts, so the set-piece environment is proxied by club attack strength.
+* Past-season stats come from each player's `element-summary` (≈160 shortlisted players, fetched once and cached); a failure just falls back to this season's data.
+* Free-transfer count is estimated from history (editable in the sidebar).
+* Face-image URL for the current season is a best guess; adjust `FACE_URLS` if photos don't show.
+* The defensive-contribution field name in FPL's live API is assumed; the model falls back gracefully if absent.
+
+## Sign in with a phone number or a one-time code
+
+Accounts can have an optional phone number, and you can log in with either the email or the number. "Send me a code"
+(email or text) is switched on by adding settings to Streamlit **Secrets** (they are also read as environment variables):
+
+```toml
+# Email codes (e.g. Gmail: create an "App password" in your Google account)
+SMTP_HOST = "smtp.gmail.com"
+SMTP_PORT = "587"
+SMTP_USER = "you@gmail.com"
+SMTP_PASSWORD = "your-app-password"
+
+# Text-message codes (a Twilio account; texting costs a little per message)
+TWILIO_ACCOUNT_SID = "AC..."
+TWILIO_AUTH_TOKEN = "..."
+TWILIO_FROM = "+1555..."
+```
+
+Without them the code option is hidden and everything else works as before. Numbers typed like `054 123 4567` are read as
+Israeli by default (`FPL_DEFAULT_COUNTRY_CODE` changes that).
