@@ -155,14 +155,14 @@ def run(out, users: list[dict], send, loader=None, now: datetime | None = None,
         return ["no deadline"]
     kind = due_kind(hours)
     if kind is None:
-        return [f"no alert due ({hours:.1f}h left)"]
+        return ["no alert due"]
     log: list[str] = []
     if kind == "3h":
         for user in users:
             if _claim(store, user["id"], out.next_gw, "24h", now):
                 _finish(store, user["id"], out.next_gw, "24h", "skipped",
                         detail="superseded by 3h alert", now=now)
-                log.append(f"skipped 24h alert for user {user['id']} (superseded by 3h)")
+                pass  # skipped is recorded in alert_log, not the run log
 
     def message_for(user, log):
         if not user.get("team_id"):
@@ -187,7 +187,7 @@ def run_reveal(gw: int, deadline, users: list[dict], send,
         return ["no deadline"]
     hours = (deadline - now).total_seconds() / 3600.0
     if not due_reveal(hours):
-        return [f"no reveal alert due ({hours:.1f}h left)"]
+        return ["no reveal alert due"]
     log: list[str] = []
     _deliver(users, gw, "reveal", lambda user, log: format_reveal_message(gw, url),
              send, store, now, log)
