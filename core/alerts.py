@@ -155,7 +155,7 @@ def _deliver(users, gw, kind, message_for, send, store, now, log) -> None:
             log.append(f"sent {kind} alert to user {user['id']}")
 
 
-def run(out, users: list[dict], send, loader, now: datetime | None = None,
+def run(out, users: list[dict], send, loader=None, now: datetime | None = None,
         url: str = "", store=None) -> list[str]:
     """Send the due pre-deadline alert to each user who hasn't had it. Returns a log.
 
@@ -165,7 +165,7 @@ def run(out, users: list[dict], send, loader, now: datetime | None = None,
     from . import user_store
     store = store or user_store
     now = now or datetime.now(timezone.utc)
-    hours = hours_left(out, now)
+    loader = loader or team.load_user_team; hours = hours_left(out, now)
     if hours is None:
         return ["no deadline"]
     kind = due_kind(hours)
