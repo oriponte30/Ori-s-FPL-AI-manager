@@ -1,8 +1,8 @@
-"""\U0001f512 Public proof page: the shareable face of the Beat-the-AI bot.
+"""\U0001f512 Proof page: the in-app face of the Beat-the-AI bot.
 
-Reached as ``?proof=1`` and rendered by app.py **before** the sign-in gate,
-so anyone can open it without an account. The page is read-only: it never
-runs the AI cycle, writes nothing except an anonymous proof-view count and never touches session
+Reached as ``?proof=1`` from the in-app navigation after sign-in,
+so signed-out visitors get the login screen first. The page is read-only: it never
+runs the AI cycle, writes nothing except a proof-view count and never touches session
 state beyond the shared theme CSS app.py already applied.
 
 Everything shown comes from core.proof_public.build_public_proof -- the
@@ -463,7 +463,7 @@ def _load_public(now: datetime | None = None) -> tuple[dict, object]:
 
 
 def proof_page() -> None:
-    """Public proof page (no login). Refreshes itself every 30 seconds
+    """Proof page (signed-in, in-app). Refreshes itself every 30 seconds
     so the countdown ticks and the reveal lands at the deadline without
     a manual reload."""
     def _fragment() -> None:

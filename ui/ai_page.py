@@ -396,7 +396,7 @@ def _next_section(out, players, weeks, cur):
         st.markdown("<div class='ai-note'>\u23f3 <b>Awaiting lock.</b> "
                     "No commitment has been published for this gameweek "
                     "yet. When the bot locks its picks, the hash appears "
-                    "here and on the public proof page; the picks "
+                    "here and on the Proof page; the picks "
                     "themselves are revealed at the deadline.</div>",
                     unsafe_allow_html=True)
     else:
@@ -419,8 +419,8 @@ def _next_section(out, players, weeks, cur):
                     st.caption(f"version {view['version']}"
                                + (" \u00b7 binding" if view["binding"] else "")
                                + f" \u00b7 locked {view.get('locked_at') or ''}")
-    st.caption("Public proof page: add ?proof=1 to the app address "
-               "\u2014 no sign-in needed. At the deadline the picks, "
+    st.caption("Proof page: open Proof in the navigation "
+               "\u2014 or add ?proof=1 after signing in. At the deadline the picks, "
                "salt and record are revealed there and the hash can be "
                "recomputed by anyone.")
 

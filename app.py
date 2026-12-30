@@ -23,7 +23,7 @@ from core import config as C  # noqa: E402
 from core.model import safe_xp  # noqa: E402
 from core.squad import Squad  # noqa: E402
 from core import auth as auth_core, retention  # noqa: E402
-from ui import actions, ai_page, chip_editor, data, extra_pages, landing_page, pages, planner_pages, league_page, proof_page, session_cookie, shot_page  # noqa: E402
+from ui import actions, ai_page, chip_editor, data, extra_pages, admin_panel, pages, planner_pages, league_page, proof_page, session_cookie, shot_page  # noqa: E402
 from ui.auth_pages import account_panel, auth_gate, phone_nudge, recovery_notice  # noqa: E402
 from ui.components import header, wide_button  # noqa: E402
 from ui.styles import APP_CSS, DARK_CSS, PHONE_CSS  # noqa: E402
@@ -55,7 +55,7 @@ def sidebar(out, players):
         st.toggle("🌙 Dark mode", key="dark")
         st.toggle("📱 Phone mode", key="phone", help="Lists instead of tables and a layout made for small screens. Switched on automatically on phones.")
         st.header("⚙️ Team settings")
-        account_panel(); landing_page.admin_summary_panel(ss.user)
+        account_panel(); admin_panel.admin_summary_panel(ss.user)
         if ss.sync_error:
             st.error(ss.sync_error)
         sq = ss.squad
@@ -116,23 +116,21 @@ def main():
         st.session_state.phone = any(k in ua for k in ("iphone", "android", "mobile", "ipod"))
     if st.session_state.get("phone"):
         st.markdown(PHONE_CSS, unsafe_allow_html=True)
-    if proof_page.is_proof_request(st.query_params):
-        # Public proof page (?proof=1): no sign-in, read-only. Rendered
-        # before the auth gate and before any session/account state, so
-        # anyone can check the commitment hash before the deadline.
-        proof_page.proof_page()
-        return
-    if league_page.is_league_request(st.query_params):
-        # Public Bot League page (?league=1): no sign-in, read-only,
-        # sealed picks hidden until the deadline reveal.
-        league_page.league_page()
-        return
     auth_core.init_db()
     actions.init_state()
     ss = st.session_state
     actions.restore_session()                        # a returning browser with a valid cookie skips the login screen
     session_cookie.flush()                           # sends a queued "remember me" / "forget me" to the browser
     if not auth_gate():                              # shows the login/signup screen until someone is signed in
+        return
+    # Proof and Bot League are in-app pages (nav below). The ?proof=1 and
+    # ?league=1 deep links still work, but only after sign-in -- a signed-out
+    # visit always gets the login screen first.
+    if proof_page.is_proof_request(st.query_params):
+        proof_page.proof_page()
+        return
+    if league_page.is_league_request(st.query_params):
+        league_page.league_page()
         return
     retention.record_weekly_return(ss, getattr(ss.user, 'id', None)); recovery_notice()                                # one-time recovery code, right after sign-up
     if not ss.observe:
@@ -204,7 +202,7 @@ def main():
         return
 
     # ---- main pages (only the active one renders, so every click is fast) ------------------------------
-    labels = [actions.PAGE_AI, actions.PAGE_FIX, actions.PAGE_PRICE, actions.PAGE_DB, actions.PAGE_SLEEP]
+    labels = [actions.PAGE_AI, actions.PAGE_FIX, actions.PAGE_PRICE, actions.PAGE_DB, actions.PAGE_SLEEP, actions.PAGE_PROOF, actions.PAGE_LEAGUE]
     if sq is not None:
         labels = [actions.PAGE_SQUAD, actions.PAGE_LAB, actions.PAGE_CHIPS, actions.PAGE_PLAN, actions.PAGE_SEASON] + labels
     else:
@@ -236,6 +234,10 @@ def main():
         planner_pages.chip_page(out, players)
     elif page == actions.PAGE_PRICE:
         planner_pages.price_page(out, players)
+    elif page == actions.PAGE_PROOF:
+        proof_page.proof_page()
+    elif page == actions.PAGE_LEAGUE:
+        league_page.league_page()
     elif page == actions.PAGE_AI:
         ai_page.ai_page(out, players)
     elif page == actions.PAGE_PLAN:
