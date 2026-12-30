@@ -17,8 +17,7 @@ def _fair_rank(public):
     est = data.world_estimate(season["net_points"], season.get("first_gw"),
                               season.get("last_gw")) or {}
     label = f"≈{rank_display.fmt_rank(est['rank'])}" if est.get("ready") else None
-    return label, rank_display.estimate_text(est, season["net_points"], season.get("first_gw"), season.get("last_gw")
-
+    return label, rank_display.estimate_text(est, season["net_points"], season.get("first_gw"), season.get("last_gw"))
 
 def landing_page() -> None:
     retention.record_once(st.session_state, "landing_view")
@@ -90,7 +89,7 @@ def landing_page() -> None:
     cta1, cta2 = st.columns(2)
     cta1.link_button("Create a free account", "?auth=1", type="primary",
                      use_container_width=True)
-    cta2.link_button("Check the proof yourself", "?proof=1", use_container_width=True)
+    cta2.link_button("Check the proof yourself", "?proof=1", use_container_width=True); st.markdown("Unofficial fan project. Not affiliated with, endorsed or sponsored by the Premier League or Fantasy Premier League. Predictions are estimates, not guarantees.")
 
 
 def admin_summary_panel(user) -> None:
