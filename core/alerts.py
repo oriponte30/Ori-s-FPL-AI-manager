@@ -165,7 +165,7 @@ def run(out, users: list[dict], send, loader=None, now: datetime | None = None,
     from . import user_store
     store = store or user_store
     now = now or datetime.now(timezone.utc)
-    loader = loader or team.load_user_team; hours = hours_left(out, now)
+    loader = loader or (lambda tid: team.load_user_team(tid, out.df, out.next_gw)); hours = hours_left(out, now)
     if hours is None:
         return ["no deadline"]
     kind = due_kind(hours)
