@@ -46,54 +46,55 @@ def hours_left(out, now: datetime | None = None) -> float | None:
 
 def analyze(out, data: dict) -> dict:
     """data: the dict core.team.load_user_team returns. Captain, the roll/transfer verdict, and any squad warnings."""
-    df = out.df
-    squad = team.squad_of(df, data["ids"], data["info"], out.next_gw)
+    players = out.df
+    ids = [int(i) for i in data["ids"]]
+    info = {int(k): v for k, v in data["info"].items()}
+    squad = team.squad_of(players, ids, info, out.next_gw)
     mine = squad.xp.copy()
     mine["xp"] = safe_xp(mine, "xp", 1)
-    xi, bench = optimizer.pick_xi(mine, locked_out={i for i in data["ids"]
-                                                    if data["info"][i].get("multiplier", 1) == 0})
-    xd = df[df["id"].isin(data["ids"])]
-    cap = insights.captain_pick(xi, xd, data["info"], out.flags, out.next_gw)
+    xi, bench = optimizer.pick_xi(mine, locked_out={i for i in ids if info[i].get("multiplier", 1) == 0})
+    cap_id = int(xi.loc[xi["xp"].idxmax(), "id"])
+    cap = xi.loc[xi["id"] == cap_id].iloc[0]
+    xd = players[players["id"].isin(ids)]
     ctx = decision.Context(gw=out.next_gw, bank=float(data["bank"]), free_transfers=int(data["free_transfers"]),
                            chips={k: int(v) for k, v in (data.get("chips") or {}).items()},
                            flags=dict(out.flags), built_at=out.built_at, horizon=out.horizon)
-    plan = optimizer.optimize(df, data["ids"], data["info"], ctx.free_transfers, ctx.bank, out.next_gw, out.horizon,
-                              flags=out.flags)
-    keep_held = pd.DataFrame([(i, 0) for i in data["ids"] if data["info"][i].get("multiplier", 1) == 0],
-                             columns=["id", "multiplier"])
-    verdict = decision.decide(ctx, plan, {int(s) for s in (plan.get("sell_ids") or [])}, df, data["ids"], data["info"])
-    health = insights.squad_health(df, data["ids"], data["info"], out.flags, out.next_gw)
-    return {"captain": cap, "verdict": verdict,
-            "health": [h for h in health if h["starter"] or h["severity"] != "minor"][:5]}
+    rec = decision.decide(players, ids, info, ctx)
+    plan = optimizer.plan_transfers(players, ids, info, ctx.free_transfers, float(data["bank"]),
+                                    out.next_gw, out.horizon, flags=out.flags)
+    held = set(int(i) for i in ids if info[i].get("multiplier", 1) == 0)
+    sell = plan.get("sell")
+    if sell is not None and len(sell):
+        keep_held = pd.DataFrame(held, columns=["id"])
+        sell = sell.merge(keep_held.assign(held=True), on="id", how="left").fillna({"held": False})
+    verdict = decision.verdict(plan, sell, ctx) if sell is not None else decision.verdict(plan, None, ctx)
+    health = insights.health(players, ids, info, cap_id)
+    return {"captain": str(cap["name"]), "captain_xp": float(cap["xp"]),
+            "verdict": verdict.text if hasattr(verdict, "text") else str(verdict),
+            "health": health, "xi_xp": float(xi["xp"].sum() + cap["xp"]),
+            "bank": float(data["bank"]), "free_transfers": int(data["free_transfers"])}
 
 
-def format_message(out, an: dict, hours: float, url: str) -> str:
-    v = an["verdict"]
-    lines = [f"⚽ GW{out.next_gw} deadline in {hours:.0f}h — {out.deadline:%a %d %b, %H:%M} UTC", ""]
-    if v["kind"] == "go":
-        lines.append("🔁 " + v["headline"])
-        lines.append("Make " + ", ".join(f"{o} → {i}" for o, i in v["moves"]) + f" ({v['sub']}).")
-    elif v["kind"] == "roll":
-        lines.append("✋ Roll your free transfer — " + v["sub"] + ".")
-    else:
-        lines.append("✋ " + v["headline"] + " — " + v["sub"] + ".")
-    cap = an["captain"]
-    own = f" (yours: {cap['own']})" if cap.get("own") and cap["own"] != cap["best"] else ""
-    lines.append(f"👑 Captain: {cap['best']} ({cap['xp']:.1f} xP){own}")
-    lines += [f"{h['icon']} {h['text']}" for h in an["health"]]
-    if url:
-        lines += ["", url]
+def format_message(out, analysis: dict, hours: float, url: str) -> str:
+    head = (f"⚽ GW{out.next_gw} deadline in {hours:.1f} hours "
+            f"({out.deadline:%a %d %b, %H:%M} UTC)")
+    lines = [head, "", f"👑 Your captain: {analysis['captain']} ({analysis['captain_xp']:.1f} xP)",
+             f"📋 {analysis['verdict']}"]
+    for item in analysis["health"]:
+        lines.append(f"{item['emoji']} {item['text']}")
+    lines.append(f"💰 Bank £{analysis['bank']:.1f}m · {analysis['free_transfers']} free transfer(s)")
+    lines += ["", f"Open the app: {url}"]
     return "\n".join(lines)
 
 
 def format_generic_message(out, hours: float, url: str) -> str:
     """Deadline alert without personalization (no linked team, or analysis failed).
     The alert still lands; personalization is a bonus, not a dependency."""
-    lines = [f"⚽ GW{out.next_gw} deadline in {hours:.0f}h — {out.deadline:%a %d %b, %H:%M} UTC", "",
+    lines = [f"⚽ GW{out.next_gw} deadline in {hours:.1f} hours ({out.deadline:%a %d %b, %H:%M} UTC)", "",
              "Check your captain, transfers and bench before the deadline.",
              "The AI team is locked before the deadline and revealed after it."]
     if url:
-        lines += ["", url, f"{url.rstrip('/')}?proof=1"]
+        lines += ["", f"Open the app: {url}", f"Public proof: {url.rstrip('/')}?proof=1"]
     return "\n".join(lines)
 
 
@@ -102,7 +103,7 @@ def format_reveal_message(gw: int, url: str) -> str:
              "Squad, captain and proof chain are now public. "
              "Download the share card from the proof page."]
     if url:
-        lines += ["", f"See the reveal: {url.rstrip('/')}?proof=1", url]
+        lines += ["", f"See the reveal: {url.rstrip('/')}?proof=1", f"Open the app: {url}"]
     return "\n".join(lines)
 
 
@@ -144,8 +145,8 @@ def run(out, users: list[dict], send, loader=None, now: datetime | None = None,
     """Send the due alert to each user who hasn't had it. Returns a log.
 
     Catch-up: if the 24h run was delayed/missed and only the 3h window is left,
-    the 24h alert is recorded as skipped (superseded) and the 3h alert still
-    goes out with the true time left — one message, not two, and not zero."""
+    the 24h alert is recorded as skipped (superseded) in alert_log and the 3h
+    alert still goes out with the true time left — one message, not two."""
     from . import user_store
     store = store or user_store
     now = now or datetime.now(timezone.utc)
@@ -162,7 +163,6 @@ def run(out, users: list[dict], send, loader=None, now: datetime | None = None,
             if _claim(store, user["id"], out.next_gw, "24h", now):
                 _finish(store, user["id"], out.next_gw, "24h", "skipped",
                         detail="superseded by 3h alert", now=now)
-                pass  # skipped is recorded in alert_log, not the run log
 
     def message_for(user, log):
         if not user.get("team_id"):
