@@ -17,7 +17,7 @@ def _fair_rank(public):
     est = data.world_estimate(season["net_points"], season.get("first_gw"),
                               season.get("last_gw")) or {}
     label = f"≈{rank_display.fmt_rank(est['rank'])}" if est.get("ready") else None
-    return label, rank_display.estimate_text(est)
+    return label, rank_display.estimate_text(est, season["net_points"], season.get("first_gw"), season.get("last_gw")
 
 
 def landing_page() -> None:
