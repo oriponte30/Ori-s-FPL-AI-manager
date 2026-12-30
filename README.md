@@ -133,6 +133,17 @@ with it over the same gameweeks (page "🏆 Beat the AI").
   `DATABASE_URL` repository secret (same Postgres as the app). If the job is missed, the page itself runs one cycle when someone
   opens it (at most every 10 min), and missed gameweeks roll the squad forward like a manager who didn't log in.
 
+### Proof engine (hash commitments, from GW19)
+
+The AI manager's picks stay hidden until the gameweek deadline, like a real manager's. Before the deadline, when a decision is finalised inside the lead window, the weekly job seals it in `proof_locks` (`core/proof.py`, storage in `core/ai_store.py`) and the commitment is logged:
+
+`commitment = SHA-256(salt + canonical record + previous commitment)`
+
+- The canonical record binds the squad, played ids (Free Hit included), XI and bench order, captain, vice, chip, transfers, hit, free transfers before/after, bank and buy prices. The salt is random per lock and stays sealed until the deadline, so the published commitment alone reveals nothing about the picks.
+- If the decision changes before the deadline, a new version row is added; every version stays visible and only the latest pre-deadline version is binding. Locks are insert-only: they are never updated or deleted (`clear_all` deliberately does not touch them); the only change ever made is marking a lock revealed, once, at or after its deadline.
+- At the deadline the salt and record are revealed and anyone can recompute the commitment and check it matches. Commitments chain across gameweeks, so rewriting an old week breaks the chain. A week with no lock is reported as a gap in the chain, never backdated.
+- History before GW19 (including GW8-17) has no commitments and is shown as before; the hash chain starts at GW19. A public verification page is a later phase; this phase is the engine, storage, weekly wiring and tests (`tests/test_proof.py`).
+
 ## More features
 * **Stay signed in**: logging in sets a 30-day cookie holding a random token (only its SHA-256 hash is stored in the database,
   table `sessions`). Refreshing the page signs you straight back in; logging out, changing your password, resetting it or
