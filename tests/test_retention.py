@@ -66,7 +66,7 @@ def test_catchup_3h_supersedes_missed_24h():
     log = alerts.run(out, [u], lambda to, t: sent.append((to, t)), now=NOW,
                      url="https://app.example")
     assert log == [f"sent 3h alert to user {u['id']}"] and len(sent) == 1
-    assert "deadline in 2.0 hours" in sent[0][1]
+    assert "deadline in 2h" in sent[0][1]
     assert user_store.alert_status(u["id"], 20, "24h")["status"] == "skipped"
     assert user_store.alert_status(u["id"], 20, "3h")["status"] == "sent"
     assert alerts.run(out, [u], lambda to, t: sent.append((to, t)), now=NOW) == []
