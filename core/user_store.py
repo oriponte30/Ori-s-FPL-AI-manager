@@ -62,13 +62,13 @@ def clear_plan(user_id: int) -> None:
 
 
 # ---- deadline alerts ------------------------------------------------------------------------------
-def set_alert_prefs(user_id: int, alert_to: str | None) -> None:
+def set_alert_to(user_id: int, alert_to: str | None) -> None:
     with auth._connect() as (conn, ph):
         conn.cursor().execute(f"UPDATE users SET alert_to = {ph} WHERE id = {ph}",
                               (alert_to, int(user_id)))
 
 
-def get_alert_prefs(user_id: int) -> str | None:
+def get_alert_to(user_id: int) -> str | None:
     with auth._connect() as (conn, ph):
         cur = conn.cursor()
         cur.execute(f"SELECT alert_to FROM users WHERE id = {ph}", (int(user_id),))
