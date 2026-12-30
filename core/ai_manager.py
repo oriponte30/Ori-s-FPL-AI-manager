@@ -183,7 +183,7 @@ def _bar(chip: str, weeks_left: int) -> float:
     return lo + (hi - lo) * min(1.0, max(0, weeks_left - 1) / C.AI_CHIP_RAMP_WEEKS)
 
 
-def _choose_chip(out, players, ids0, selling0, bank0, ft, new_ids, base_plan, avail, gw, notes):
+def _choose_chip(out, players, ids0, selling0, bank0, ft, new_ids, base_plan, avail, gw, notes, chip_factor=1.0):
     """Returns (chip, payload) or (None, None). Gains are in expected points; see config.AI_CHIP_BARS."""
     pos_of = players["position"].to_dict()
     weeks_left = window_end(gw) - gw + 1
@@ -199,7 +199,7 @@ def _choose_chip(out, players, ids0, selling0, bank0, ft, new_ids, base_plan, av
     later_bgw = [g for g, (_, blk) in later.items() if blk >= C.AI_BIG_BGW_TEAMS]
 
     def judge(chip, gain, future):
-        bar = _bar(chip, weeks_left)
+        bar = _bar(chip, weeks_left) * chip_factor  # Bot League persona timing; 1.0 = flagship
         wait_for = []
         if chip in ("TC", "BB"):
             wait_for = later_dgw
@@ -264,7 +264,7 @@ def _choose_chip(out, players, ids0, selling0, bank0, ft, new_ids, base_plan, av
     return chip, payload
 
 
-def decide_week(out, prev: dict, records: dict | None = None) -> dict:
+def decide_week(out, prev: dict, records: dict | None = None, persona=None) -> dict:
     """The AI's squad, lineup, transfers and chip for `out.next_gw`, given the previous gameweek's record."""
     players, gw = out.df, out.next_gw
     pos_of = players["position"].to_dict()
@@ -283,7 +283,7 @@ def decide_week(out, prev: dict, records: dict | None = None) -> dict:
     if base is not None and set(base.ids) != set(ids0):
         try:
             d = decision.evaluate_transfer_decision(ids0, base.ids, ft, players=players, bank=bank0, selling=selling0,
-                                                    next_gw=gw, chip=None, params=decision.GateParams())
+                                                    next_gw=gw, chip=None, params=(persona.gate_params() if persona else decision.GateParams()))
             lines.append(f"**{d.summary}**")
             if d.execute and d.transfers:
                 t_ids, t_buy, t_bank = _apply(ids0, prev["buy"], bank0, selling0, d.transfers, players)
@@ -303,7 +303,7 @@ def decide_week(out, prev: dict, records: dict | None = None) -> dict:
     if prev.get("start") and prev["gw"] + 1 == gw:              # a squad built last week doesn't need a Wildcard / Free Hit yet
         avail = {**avail, "WC": False, "FH": False}
     try:
-        chip, payload = _choose_chip(out, players, ids0, selling0, bank0, ft, new_ids, base, avail, gw, notes) \
+        chip, payload = _choose_chip(out, players, ids0, selling0, bank0, ft, new_ids, base, avail, gw, notes, chip_factor=(persona.chip_factor if persona else 1.0)) \
             if base is not None and any(avail.values()) else (None, None)
     except Exception as e:                                      # noqa: BLE001 - a chip problem must never cost the week
         chip, payload = None, None

@@ -120,4 +120,11 @@ def run_cycle(out, now: datetime | None = None, live_fetcher=None, lead_hours: f
         log.append(f"GW{gw}: decided — chip {rec['chip'] or 'none'}, {len(rec['transfers'])} transfer(s), hit {rec['hit']}.")
     ai_store.save_week(gw, rec)
     _proof_lock(rec, dl, now, log)
+    try:  # Bot League: isolated, never breaks the flagship
+        from core import league_runner
+        league_runner.score_finished(out, fetch, log)
+        _, league_log = league_runner.run_league(out, gw, dl, now=now)
+        log.extend(league_log)
+    except Exception as exc:
+        log.append(f"BOT LEAGUE FAILURE (flagship unaffected): {exc}")
     return log
