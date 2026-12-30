@@ -63,7 +63,7 @@ def landing_page() -> None:
 
     st.subheader("Demo: last revealed AI team")
     demo = retention.demo_recommendations(
-        public, name_fn=lambda pid: (players.get(int(pid)) or {}).get("web_name"))
+        public, name_fn=lambda pid: proof_page._player_name(players, pid))
     if demo:
         st.caption(demo["note"])
         left, right = st.columns(2)
