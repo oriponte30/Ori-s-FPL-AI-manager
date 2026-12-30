@@ -112,7 +112,8 @@ AI_STRATEGY = "Balanced"
 AI_PLAN_HORIZON = 3
 AI_START_BUDGET = 100.0
 AI_LEAD_HOURS = 30            # the weekly job only (re)decides inside this window before a deadline
-AI_PROOF_FIRST_GW = 19        # hash-commitment chain starts here; earlier weeks have no locks
+AI_PROOF_FIRST_GW = 19
+BOT_LEAGUE_START_GW = 19  # Bot League: fresh fair start, flagship history unchanged        # hash-commitment chain starts here; earlier weeks have no locks
 AI_PROOF_ALERT_HOURS = 1      # log a loud alert if no lock exists this close to a deadline
 # Chip fires when its projected gain reaches a bar that falls from the first to the second number as the window's
 # last gameweek (GW19 / GW38) approaches; it must also be (about) the best week in the visible look-ahead.

@@ -23,7 +23,7 @@ from core import config as C  # noqa: E402
 from core.model import safe_xp  # noqa: E402
 from core.squad import Squad  # noqa: E402
 from core import auth as auth_core, retention  # noqa: E402
-from ui import actions, ai_page, chip_editor, data, extra_pages, landing_page, pages, planner_pages, proof_page, session_cookie, shot_page  # noqa: E402
+from ui import actions, ai_page, chip_editor, data, extra_pages, landing_page, pages, planner_pages, league_page, proof_page, session_cookie, shot_page  # noqa: E402
 from ui.auth_pages import account_panel, auth_gate, phone_nudge, recovery_notice  # noqa: E402
 from ui.components import header, wide_button  # noqa: E402
 from ui.styles import APP_CSS, DARK_CSS, PHONE_CSS  # noqa: E402
@@ -121,6 +121,11 @@ def main():
         # before the auth gate and before any session/account state, so
         # anyone can check the commitment hash before the deadline.
         proof_page.proof_page()
+        return
+    if league_page.is_league_request(st.query_params):
+        # Public Bot League page (?league=1): no sign-in, read-only,
+        # sealed picks hidden until the deadline reveal.
+        league_page.league_page()
         return
     auth_core.init_db()
     actions.init_state()
