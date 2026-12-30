@@ -22,11 +22,22 @@ from core import api  # noqa: E402
 from core import config as C  # noqa: E402
 from core.model import safe_xp  # noqa: E402
 from core.squad import Squad  # noqa: E402
-from core import auth as auth_core, retention  # noqa: E402
-from ui import actions, ai_page, chip_editor, data, extra_pages, admin_panel, pages, planner_pages, league_page, proof_page, session_cookie, shot_page  # noqa: E402
+from core import auth as auth_core  # noqa: E402
+from ui import actions, ai_page, chip_editor, data, extra_pages, pages, planner_pages, session_cookie, shot_page  # noqa: E402
 from ui.auth_pages import account_panel, auth_gate, phone_nudge, recovery_notice  # noqa: E402
 from ui.components import header, wide_button  # noqa: E402
 from ui.styles import APP_CSS, DARK_CSS, PHONE_CSS  # noqa: E402
+
+
+def _score_map(players) -> dict:
+    """{player id: reliability-adjusted xP}. Rebuilt only when the model frame is a new object (not on every click)."""
+    ss = st.session_state
+    hit = ss.get("_score_cache")
+    if hit is not None and hit[0] is players:
+        return hit[1]
+    m = dict(zip(players.index, safe_xp(players, 0)))
+    ss["_score_cache"] = (players, m)
+    return m
 
 
 def deadline_text(out) -> str:
@@ -55,7 +66,7 @@ def sidebar(out, players):
         st.toggle("🌙 Dark mode", key="dark")
         st.toggle("📱 Phone mode", key="phone", help="Lists instead of tables and a layout made for small screens. Switched on automatically on phones.")
         st.header("⚙️ Team settings")
-        account_panel(); admin_panel.admin_summary_panel(ss.user)
+        account_panel()
         if ss.sync_error:
             st.error(ss.sync_error)
         sq = ss.squad
@@ -123,16 +134,7 @@ def main():
     session_cookie.flush()                           # sends a queued "remember me" / "forget me" to the browser
     if not auth_gate():                              # shows the login/signup screen until someone is signed in
         return
-    # Proof and Bot League are in-app pages (nav below). The ?proof=1 and
-    # ?league=1 deep links still work, but only after sign-in -- a signed-out
-    # visit always gets the login screen first.
-    if proof_page.is_proof_request(st.query_params):
-        proof_page.proof_page()
-        return
-    if league_page.is_league_request(st.query_params):
-        league_page.league_page()
-        return
-    retention.record_weekly_return(ss, getattr(ss.user, 'id', None)); recovery_notice()                                # one-time recovery code, right after sign-up
+    recovery_notice()                                # one-time recovery code, right after sign-up
     if not ss.observe:
         phone_nudge()                                # one line asking accounts without a phone number to add one
 
@@ -171,7 +173,7 @@ def main():
     sidebar(out, players)
     out = data.get_model()                          # the model may have been rebuilt by the sidebar settings
     players = out.df
-    ss.score = dict(zip(players.index, safe_xp(players, 0)))      # reliability-adjusted: lineup & captain agree with the optimiser
+    ss.score = _score_map(players)      # reliability-adjusted: lineup & captain agree with the optimiser
     sq: Squad | None = ss.squad
     if sq is not None:
         sq.attach(players)
@@ -202,7 +204,7 @@ def main():
         return
 
     # ---- main pages (only the active one renders, so every click is fast) ------------------------------
-    labels = [actions.PAGE_AI, actions.PAGE_FIX, actions.PAGE_PRICE, actions.PAGE_DB, actions.PAGE_SLEEP, actions.PAGE_PROOF, actions.PAGE_LEAGUE]
+    labels = [actions.PAGE_AI, actions.PAGE_FIX, actions.PAGE_PRICE, actions.PAGE_DB, actions.PAGE_SLEEP]
     if sq is not None:
         labels = [actions.PAGE_SQUAD, actions.PAGE_LAB, actions.PAGE_CHIPS, actions.PAGE_PLAN, actions.PAGE_SEASON] + labels
     else:
@@ -234,10 +236,6 @@ def main():
         planner_pages.chip_page(out, players)
     elif page == actions.PAGE_PRICE:
         planner_pages.price_page(out, players)
-    elif page == actions.PAGE_PROOF:
-        proof_page.proof_page()
-    elif page == actions.PAGE_LEAGUE:
-        league_page.league_page()
     elif page == actions.PAGE_AI:
         ai_page.ai_page(out, players)
     elif page == actions.PAGE_PLAN:

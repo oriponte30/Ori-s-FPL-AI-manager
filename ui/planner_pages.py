@@ -235,6 +235,13 @@ def _chip_tab(rep: dict, players=None, out=None, ids=None):
                     unsafe_allow_html=True)
 
 
+@st.cache_resource(ttl=900, show_spinner=False, max_entries=24)
+def _chip_reps(key, _out, ids, used, gw, active, bank, selling, ft):
+    """The slow chip search, shared by every visit with the same squad (also survives a page reload)."""
+    return planner.chip_report(_out, list(ids), list(used), gw, 6, active, bank,
+                               dict(selling), ft)
+
+
 def chip_page(out, players):
     ss = st.session_state
     sq = ss.squad
@@ -251,7 +258,8 @@ def chip_page(out, players):
         reps = cache[1]
     else:
         with st.spinner("Working out the best chip moments and squads…"):
-            reps = planner.chip_report(out, sq.ids, sq.chips_used, gw, 6, sq.active_chip, sq.bank, dict(sq.selling), int(ss.ft_input))
+            reps = _chip_reps(key, out, tuple(sq.ids), tuple(map(tuple, sq.chips_used)), gw, sq.active_chip, sq.bank,
+                              tuple(sorted(dict(sq.selling).items())), int(ss.ft_input))
         ss["_chip_cache"] = (key, reps)
     st.markdown("<div class='cp-row'>" + "".join(
         f"<div class='cp-mini {r['level']}'><div class='ic'>{r['icon']}</div><div><div class='nm'>{esc(r['name'])}</div>"

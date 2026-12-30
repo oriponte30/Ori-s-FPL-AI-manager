@@ -91,8 +91,24 @@ def _connect():
                 conn.close()
 
 
+_DB_READY: set = set()          # database identities already initialised in this process
+
+
+def _db_identity() -> str:
+    return _db_url() or _sqlite_path()
+
+
 def init_db() -> None:
-    """Create the users table if it doesn't exist yet. Safe to call every app start."""
+    """Create the tables if they don't exist yet. Safe to call on every rerun: after the first successful run per
+    process and database it is a no-op (it used to cost several network round trips on every single click)."""
+    ident = _db_identity()
+    if ident in _DB_READY:
+        return
+    _init_db_now()
+    _DB_READY.add(ident)
+
+
+def _init_db_now() -> None:
     is_pg = _db_url() is not None
     pk = "SERIAL PRIMARY KEY" if is_pg else "INTEGER PRIMARY KEY AUTOINCREMENT"
     ts = "TIMESTAMP DEFAULT CURRENT_TIMESTAMP" if is_pg else "TEXT DEFAULT CURRENT_TIMESTAMP"
@@ -137,6 +153,7 @@ def reset_db_for_tests(path: str) -> None:
     """Point this process at a fresh throwaway SQLite file. Test helper only."""
     os.environ["FPL_AUTH_DB"] = path
     os.environ.pop("DATABASE_URL", None)
+    _DB_READY.clear()
     init_db()
 
 

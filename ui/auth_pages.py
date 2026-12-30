@@ -236,6 +236,17 @@ def phone_nudge():
             st.error(ss.auth_error[1])
 
 
+def _has_recovery(uid: int) -> bool:
+    """Looked up once per session (and again after a new code is generated), not on every rerun."""
+    ss = st.session_state
+    c = ss.get("_rec_cache")
+    if c and c[0] == uid and not ss.get("_rec_dirty"):
+        return c[1]
+    v = auth.has_recovery_code(uid)
+    ss["_rec_cache"], ss["_rec_dirty"] = (uid, v), False
+    return v
+
+
 def account_panel():
     """Sidebar block for a signed-in user: who they are, their linked team, log out."""
     ss = st.session_state
@@ -261,7 +272,7 @@ def account_panel():
                 actions.change_password(cur, new, new2)
         if ss.auth_error and ss.auth_error[0] == "security":
             st.error(ss.auth_error[1])
-        st.caption("Recovery code: " + ("set." if auth.has_recovery_code(ss.user.id) else "**not set yet.**")
+        st.caption("Recovery code: " + ("set." if _has_recovery(ss.user.id) else "**not set yet.**")
                    + " Generating a new one replaces the old one.")
         wide_button("🔑 Generate new recovery code", on_click=actions.new_recovery_code)
     with st.expander("🗑️ Delete account", expanded=False):
