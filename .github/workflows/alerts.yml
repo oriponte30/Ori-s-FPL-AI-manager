@@ -1,9 +1,19 @@
 name: Deadline alerts
 
+# Every 30 minutes (off the hour, when GitHub queues are busiest) so a delayed
+# or dropped run is caught by the next one; alert windows are wide catch-up
+# windows and claim-before-send dedupe makes extra runs harmless.
 on:
   schedule:
-    - cron: "37 * * * *"
+    - cron: "7,37 * * * *"
   workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deadline-alerts
+  cancel-in-progress: false
 
 jobs:
   run:

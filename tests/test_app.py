@@ -7,6 +7,8 @@ from streamlit.testing.v1 import AppTest
 SCRIPT = os.path.join(os.path.dirname(__file__), "run_fake_app.py")
 
 
+
+
 def _restore_shared_test_account():
     """A few tests mutate the shared, persistent test account (e.g. unlinking its team) — and since
     `ss.user` IS `fake_env.TEST_USER` (same object, passed by reference), that mutation also corrupts the
@@ -24,7 +26,7 @@ def at():
     pre-auth fixture for every test that isn't specifically exercising login/signup."""
     import tests.fake_env as fake_env
     _restore_shared_test_account()
-    t = AppTest.from_file(SCRIPT, default_timeout=60)
+    t = _app()
     t.session_state["user"] = fake_env.TEST_USER
     t.run()
     assert not t.exception, t.exception
@@ -35,7 +37,7 @@ def at():
 def at_signed_out():
     """An AppTest at the login/signup screen, nobody signed in yet."""
     _restore_shared_test_account()
-    t = AppTest.from_file(SCRIPT, default_timeout=60)
+    t = _app()
     t.run()
     assert not t.exception, t.exception
     return t
@@ -70,6 +72,15 @@ def go(t, page):
 def test_first_load_shows_squad(at):
     assert at.session_state["squad"] is not None and len(at.session_state["squad"].ids) == 15
     assert any("cbtn_pitch_" in (b.key or "") for b in at.button)
+
+
+def _app(timeout=60):
+    # ?auth=1: signed-out flows start at login/signup; a bare visit lands
+    # on the public landing page (Phase 4). The param persists across
+    # reruns, so logout returns to the auth screen in these tests.
+    t = AppTest.from_file(SCRIPT, default_timeout=timeout)
+    t.query_params["auth"] = "1"
+    return t
 
 
 def test_profile_sell_market_sign(at):
@@ -214,7 +225,7 @@ def test_signup_creates_account_and_loads_app(at_signed_out):
 
 
 def test_signup_rejects_mismatched_passwords():
-    t = AppTest.from_file(SCRIPT, default_timeout=60)
+    t = _app()
     t.run()
     t.text_input(key="signup_email").input("mismatch@example.com")
     t.text_input(key="signup_password").input("passwordone")
@@ -274,7 +285,7 @@ def test_code_login_flow_in_the_ui():
     notify.TEST_OUTBOX = []
     try:
         auth.create_user("codeuser@example.com", "codepass1234", None)
-        t = AppTest.from_file(SCRIPT, default_timeout=60)
+        t = _app()
         t.run()
         t.text_input(key="code_ident_login").input("codeuser@example.com")
         [b for b in t.button if b.key == "FormSubmitter:code_request_login-Send me a code"][0].click()
@@ -393,7 +404,7 @@ def test_ai_lab_over_budget_team_shows_red_banner_and_blocks_apply(at):
 def at_no_team():
     """An AppTest signed in as an account with no FPL team linked — the "build from scratch" starting point."""
     import tests.fake_env as fake_env
-    t = AppTest.from_file(SCRIPT, default_timeout=60)
+    t = _app()
     t.session_state["user"] = fake_env.NOTEAM_USER
     t.session_state["team_id_input"] = ""                # mirrors what log_in() sets for a user with no team linked
     t.run()
@@ -596,7 +607,7 @@ def test_a_valid_cookie_signs_the_browser_straight_in(monkeypatch):
     _restore_shared_test_account()
     token = auth_core.create_session(fake_env.TEST_USER.id)
     monkeypatch.setattr(session_cookie, "read", lambda: token)
-    t = AppTest.from_file(SCRIPT, default_timeout=60)
+    t = _app()
     t.run()
     assert not t.exception, t.exception
     assert t.session_state["user"].email == fake_env.TEST_EMAIL
@@ -606,7 +617,7 @@ def test_a_valid_cookie_signs_the_browser_straight_in(monkeypatch):
 def test_an_invalid_cookie_still_shows_the_login_screen(monkeypatch):
     from ui import session_cookie
     monkeypatch.setattr(session_cookie, "read", lambda: "garbage-token")
-    t = AppTest.from_file(SCRIPT, default_timeout=60)
+    t = _app()
     t.run()
     assert not t.exception, t.exception
     assert t.session_state["user"] is None
@@ -620,7 +631,7 @@ def test_logging_out_revokes_the_session(monkeypatch):
     _restore_shared_test_account()
     token = auth_core.create_session(fake_env.TEST_USER.id)
     monkeypatch.setattr(session_cookie, "read", lambda: token)
-    t = AppTest.from_file(SCRIPT, default_timeout=60)
+    t = _app()
     t.run()
     click(t, "Log out")
     assert auth_core.user_from_session(token) is None
@@ -639,7 +650,7 @@ def test_lab_moves_are_clickable_and_pitch_keeps_its_green_style(at):
 def test_phone_nudge_lets_an_email_only_account_add_a_phone_and_then_log_in_with_it(at_signed_out):
     from core import auth as auth_core
     user = auth_core.create_user("nudge-me@example.com", "a-good-password1")
-    t = AppTest.from_file(SCRIPT, default_timeout=60)
+    t = _app()
     t.session_state["user"] = user
     t.run()
     assert not t.exception, t.exception
@@ -655,7 +666,7 @@ def test_phone_nudge_lets_an_email_only_account_add_a_phone_and_then_log_in_with
 def test_phone_nudge_can_be_dismissed_and_is_not_shown_without_need():
     from core import auth as auth_core
     user = auth_core.create_user("nudge-skip@example.com", "a-good-password1")
-    t = AppTest.from_file(SCRIPT, default_timeout=60)
+    t = _app()
     t.session_state["user"] = user
     t.run()
     t.button(key="nudge_hide").click().run()

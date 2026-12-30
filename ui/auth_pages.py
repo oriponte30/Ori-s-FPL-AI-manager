@@ -5,7 +5,7 @@ import streamlit as st
 
 from core import auth
 
-from . import actions, extra_pages
+from . import actions, extra_pages, landing_page
 from .components import wide_button
 
 
@@ -59,6 +59,7 @@ def auth_gate() -> bool:
             if ss.user is not None:
                 return True
 
+    if not landing_page.is_auth_request(st.query_params): landing_page.landing_page(); st.stop()
     st.markdown(_LOGIN_CSS + "<div class='login-hero'>"
                 "<h1>⚽ Ori's AI FPL manager</h1>"
                 "<p>Sign in to load your team automatically every time.</p></div>",

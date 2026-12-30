@@ -94,5 +94,5 @@ def test_a_failing_user_does_not_stop_the_others(out, tg):
         return _data(out)
 
     log = alerts.run(o, users, notify.deliver_alert, loader=loader)
-    assert any("failed for user" in l for l in log) and any("sent 3h" in l for l in log)
-    assert [to for _, to, _ in notify.TEST_OUTBOX] == ["2@x.co"]
+    assert any("warning personalized analysis failed for user" in l for l in log) and any("sent 3h" in l for l in log)
+    assert [to for _, to, _ in notify.TEST_OUTBOX] == ["1@x.co", "2@x.co"]  # generic fallback still lands
