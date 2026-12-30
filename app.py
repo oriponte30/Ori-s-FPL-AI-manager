@@ -23,7 +23,7 @@ from core import config as C  # noqa: E402
 from core.model import safe_xp  # noqa: E402
 from core.squad import Squad  # noqa: E402
 from core import auth as auth_core  # noqa: E402
-from ui import actions, ai_page, chip_editor, data, extra_pages, pages, planner_pages, session_cookie, shot_page  # noqa: E402
+from ui import actions, ai_page, chip_editor, data, extra_pages, pages, planner_pages, proof_page, session_cookie, shot_page  # noqa: E402
 from ui.auth_pages import account_panel, auth_gate, phone_nudge, recovery_notice  # noqa: E402
 from ui.components import header, wide_button  # noqa: E402
 from ui.styles import APP_CSS, DARK_CSS, PHONE_CSS  # noqa: E402
@@ -116,6 +116,12 @@ def main():
         st.session_state.phone = any(k in ua for k in ("iphone", "android", "mobile", "ipod"))
     if st.session_state.get("phone"):
         st.markdown(PHONE_CSS, unsafe_allow_html=True)
+    if proof_page.is_proof_request(st.query_params):
+        # Public proof page (?proof=1): no sign-in, read-only. Rendered
+        # before the auth gate and before any session/account state, so
+        # anyone can check the commitment hash before the deadline.
+        proof_page.proof_page()
+        return
     auth_core.init_db()
     actions.init_state()
     ss = st.session_state
