@@ -417,7 +417,7 @@ def _render(public: dict, players) -> None:
         rank_display.render_rank_section(est, season["net_points"],
                                          season["first_gw"],
                                          season["last_gw"])
-    _history_section(public, players)
+    _history_section(public, players); _share_section(public, players)
     st.download_button(
         "\u2b07\ufe0f Download public proof data (JSON)",
         data=proof_public.public_json(public),
@@ -471,3 +471,21 @@ def proof_page() -> None:
         _render(public, players)
     retention.record_once(st.session_state, "proof_view")
     st.fragment(run_every=30)(_fragment)()
+
+
+def _share_section(public: dict, players) -> None:
+    season = public.get("season") or {}
+    rank_label = None
+    if season.get("net_points") is not None:
+        est = data.world_estimate(season["net_points"], season.get("first_gw"), season.get("last_gw")) or {}
+        if est.get("ready"):
+            rank_label = f"approx. {rank_display.fmt_rank(est['rank'])} (est.)"
+    card = retention.share_card_data(public, lambda pid: _player_name(players, pid), rank_label=rank_label)
+    st.markdown("#### Share the reveal")
+    if card is None:
+        st.caption("The share card unlocks after the first deadline reveal - nothing sealed is ever shared.")
+        return
+    png = retention.share_card_png(card)
+    if png:
+        st.download_button("Download share card (1080x1920 PNG)", png, file_name=f"fpl-ai-gw{card['gw']}-share.png", mime="image/png", key="proof_share_png")
+    st.text_area("Share text (WhatsApp / X)", retention.share_text(card), height=180, key="proof_share_text")
