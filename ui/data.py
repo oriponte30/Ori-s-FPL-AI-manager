@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import streamlit as st
 
-from core import ai_manager, ai_runner, ai_store, api, history, league, pipeline, team, worldrank
+from core import (ai_manager, ai_runner, ai_store, api, history, league,
+                  overall_rank, pipeline, team, worldrank)
 from core import config as C
 from core.model import plan_scores
 from core.optimizer import best_possible_points
@@ -141,3 +142,18 @@ def league_data(league_id: int, team_id: str, gw: int):
         return league.fetch_league(int(league_id), int(team_id), int(gw))
     except Exception:                                       # noqa: BLE001
         return None
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def overall_band(ai_total):
+    """Exact Overall-league (314) rank band for a points total, cached 1h.
+
+    Context only (from-GW1 label is applied by the display layer); None
+    on any standings failure so the page falls back to the estimate.
+    """
+    total_players = None
+    try:
+        total_players = int(worldrank.get_meta("total_players", 0) or 0) or None
+    except Exception:
+        pass
+    return overall_rank.overall_rank_band(ai_total, total_players=total_players)
