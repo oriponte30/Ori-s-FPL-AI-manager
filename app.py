@@ -22,8 +22,8 @@ from core import api  # noqa: E402
 from core import config as C  # noqa: E402
 from core.model import safe_xp  # noqa: E402
 from core.squad import Squad  # noqa: E402
-from core import auth as auth_core  # noqa: E402
-from ui import actions, ai_page, chip_editor, data, extra_pages, pages, planner_pages, proof_page, session_cookie, shot_page  # noqa: E402
+from core import auth as auth_core, retention  # noqa: E402
+from ui import actions, ai_page, chip_editor, data, extra_pages, landing_page, pages, planner_pages, proof_page, session_cookie, shot_page  # noqa: E402
 from ui.auth_pages import account_panel, auth_gate, phone_nudge, recovery_notice  # noqa: E402
 from ui.components import header, wide_button  # noqa: E402
 from ui.styles import APP_CSS, DARK_CSS, PHONE_CSS  # noqa: E402
@@ -55,7 +55,7 @@ def sidebar(out, players):
         st.toggle("🌙 Dark mode", key="dark")
         st.toggle("📱 Phone mode", key="phone", help="Lists instead of tables and a layout made for small screens. Switched on automatically on phones.")
         st.header("⚙️ Team settings")
-        account_panel()
+        account_panel(); landing_page.admin_summary_panel(ss.user)
         if ss.sync_error:
             st.error(ss.sync_error)
         sq = ss.squad
@@ -129,7 +129,7 @@ def main():
     session_cookie.flush()                           # sends a queued "remember me" / "forget me" to the browser
     if not auth_gate():                              # shows the login/signup screen until someone is signed in
         return
-    recovery_notice()                                # one-time recovery code, right after sign-up
+    retention.record_weekly_return(ss, getattr(ss.user, 'id', None)); recovery_notice()                                # one-time recovery code, right after sign-up
     if not ss.observe:
         phone_nudge()                                # one line asking accounts without a phone number to add one
 
