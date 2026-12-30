@@ -1,4 +1,4 @@
-"""Public Bot League page (?league=1): no login, read-only.
+"""Bot League page: in-app after sign-in (nav, or ?league=1), read-only.
 
 Renders ONLY core.league_public.build_public_league output, which
 gates every bot through build_public_proof: sealed picks stay

@@ -19,6 +19,8 @@ PAGE_SQUAD, PAGE_LAB, PAGE_DB, PAGE_SLEEP = "👕 My Squad", "🧪 AI Lab", "�
 PAGE_AI = "🏆 Beat the AI"
 PAGE_FIX, PAGE_CHIPS, PAGE_PRICE = "📅 Fixtures", "🎯 Chips", "💰 Prices"
 PAGE_PLAN, PAGE_SEASON = "🗓️ Planner", "📈 Season"
+PAGE_PROOF = "🔐 Proof"
+PAGE_LEAGUE = "🤖 Bot League"
 
 DEFAULTS = dict(
     squad=None, score={}, page=PAGE_SQUAD, view=None, market_pos=None, selected=None, mode=None, swap_src=None,

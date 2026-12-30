@@ -144,9 +144,9 @@ The AI manager's picks stay hidden until the gameweek deadline, like a real mana
 - At the deadline the salt and record are revealed and anyone can recompute the commitment and check it matches. Commitments chain across gameweeks, so rewriting an old week breaks the chain. A week with no lock is reported as a gap in the chain, never backdated.
 - History before GW19 (including GW8-17) has no commitments and is shown as before; the hash chain starts at GW19. Tests: `tests/test_proof.py` (engine) and `tests/test_proof_public.py` (public gating and internal hiding).
 
-### Public proof page (no sign-in)
+### Proof page (in-app, after sign-in)
 
-Add `?proof=1` to the app address for the public, shareable proof page -- no account needed. Before a deadline it shows only the binding commitment hash, when it was locked, the reveal countdown and the revealed history; the picks, salt and record are never sent to the page before the deadline. At the deadline the squad, XI, bench order, captain, vice, transfers and chip are revealed with the salt and canonical record, verification is recomputed live, and the hash chain across gameweeks is checked from the published hashes. The page also offers a JSON download of exactly that public data (sealed data excluded before the deadline) and shows GW8-17 as normal season history with detailed points (hash commitments start at GW19). The internal Beat-the-AI page hides the next gameweek's picks the same way, even for signed-in users: locked status, hash and reveal time only, until the deadline.
+Signed-out visitors get the original login screen. After signing in, open **Proof** or **Bot League** in the in-app navigation; `?proof=1` and `?league=1` deep links still work once signed in. Before a deadline it shows only the binding commitment hash, when it was locked, the reveal countdown and the revealed history; the picks, salt and record are never sent to the page before the deadline. At the deadline the squad, XI, bench order, captain, vice, transfers and chip are revealed with the salt and canonical record, verification is recomputed live, and the hash chain across gameweeks is checked from the published hashes. The page also offers a JSON download of exactly that public data (sealed data excluded before the deadline) and shows GW8-17 as normal season history with detailed points (hash commitments start at GW19). The internal Beat-the-AI page hides the next gameweek's picks the same way, even for signed-in users: locked status, hash and reveal time only, until the deadline.
 
 ## More features
 * **Stay signed in**: logging in sets a 30-day cookie holding a random token (only its SHA-256 hash is stored in the database,
@@ -224,6 +224,6 @@ Israeli by default (`FPL_DEFAULT_COUNTRY_CODE` changes that).
 
 ### Accurate rank (Phase 3)
 
-Only the fair since-GW8 rank is shown on the public proof page and the internal AI page (`ui/rank_display.py`):
+Only the fair since-GW8 rank is shown on the Proof page and the internal AI page (`ui/rank_display.py`):
 
 - **Fair since-GW8 estimate** (`core/worldrank.py`): manager IDs drawn uniformly, stratified across the ID range, each scored over exactly the AI's gameweeks. Not-found IDs are excluded (never stored/counted as 0 points), partial-window managers are excluded from the headline cohort, and the result carries a Wilson 95% interval, percentile, sample size, found/attempted coverage and the sampled points distribution.

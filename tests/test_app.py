@@ -54,6 +54,7 @@ def click(t, label_part):
 
 def click_key(t, key):
     """Like click(), but an exact key match — for keys like 'cbtn_pitch_slot1' that are substrings of others
+
     (e.g. 'cbtn_pitch_slot12')."""
     for b in t.button:
         if b.key == key:
@@ -75,11 +76,8 @@ def test_first_load_shows_squad(at):
 
 
 def _app(timeout=60):
-    # ?auth=1: signed-out flows start at login/signup; a bare visit lands
-    # on the public landing page (Phase 4). The param persists across
-    # reruns, so logout returns to the auth screen in these tests.
+    # No query params: a bare signed-out visit is the original login screen.
     t = AppTest.from_file(SCRIPT, default_timeout=timeout)
-    t.query_params["auth"] = "1"
     return t
 
 
@@ -103,7 +101,7 @@ def test_swap_mode(at):
 
 def test_pages_render(at):
     from ui import actions
-    for page in (actions.PAGE_LAB, actions.PAGE_DB, actions.PAGE_SLEEP, actions.PAGE_SQUAD):
+    for page in (actions.PAGE_LAB, actions.PAGE_DB, actions.PAGE_SLEEP, actions.PAGE_SQUAD, actions.PAGE_PROOF, actions.PAGE_LEAGUE):
         go(at, page)
 
 
@@ -675,3 +673,23 @@ def test_phone_nudge_can_be_dismissed_and_is_not_shown_without_need():
 
 def test_google_button_is_hidden_until_it_is_configured(at_signed_out):
     assert not [b for b in at_signed_out.button if b.key == "google_login"]
+
+
+def test_signed_out_proof_and_league_links_show_login():
+    # Proof/Bot League live inside the site: signed-out deep links get the
+    # login screen, not the proof/league page and not a landing page.
+    for param in ("proof", "league"):
+        t = _app()
+        t.query_params[param] = "1"
+        t.run()
+        assert not t.exception, t.exception
+        tabs = [getattr(e, "label", None) for e in t.tabs]
+        assert "Log in" in tabs and "Sign up" in tabs, (param, tabs)
+
+
+def test_signed_in_proof_and_league_deep_links_still_work(at):
+    for param in ("proof", "league"):
+        at.query_params[param] = "1"
+        at.run()
+        assert not at.exception, at.exception
+        del at.query_params[param]
