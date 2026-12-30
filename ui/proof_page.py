@@ -412,11 +412,9 @@ def _render(public: dict, players) -> None:
     season = public["season"]
     if season["gameweeks_scored"] and season["first_gw"]:
         # Read-only: sampling is collected internally/by script, never by
-        # anonymous proof-page visitors. Overall band is cached 1h.
         est = data.world_estimate(season["net_points"], season["first_gw"],
                                   season["last_gw"])
-        band = data.overall_band(season["net_points"])
-        rank_display.render_rank_section(est, band, season["net_points"],
+        rank_display.render_rank_section(est, season["net_points"],
                                          season["first_gw"],
                                          season["last_gw"])
     _history_section(public, players)

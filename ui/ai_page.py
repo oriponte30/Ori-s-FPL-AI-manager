@@ -243,7 +243,7 @@ def _world_section(out, weeks, results):
                 "<div style='display:flex;justify-content:space-between;font-size:12px;opacity:.7;margin:0 4px 6px'><span>Last</span><span>Average</span><span>First</span></div>",
                 unsafe_allow_html=True)
     rank_display.render_rank_section(
-        est, data.overall_band(ai_total), ai_total, start, through)
+        est, ai_total, start, through)
 
 
 # ---- live section -----------------------------------------------------------------------------------------------------

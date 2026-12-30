@@ -224,7 +224,6 @@ Israeli by default (`FPL_DEFAULT_COUNTRY_CODE` changes that).
 
 ### Accurate rank (Phase 3)
 
-Two labelled numbers, shown on the public proof page and the internal AI page (`ui/rank_display.py`):
+Only the fair since-GW8 rank is shown on the public proof page and the internal AI page (`ui/rank_display.py`):
 
 - **Fair since-GW8 estimate** (`core/worldrank.py`): manager IDs drawn uniformly, stratified across the ID range, each scored over exactly the AI's gameweeks. Not-found IDs are excluded (never stored/counted as 0 points), partial-window managers are excluded from the headline cohort, and the result carries a Wilson 95% interval, percentile, sample size, found/attempted coverage and the sampled points distribution.
-- **Overall-league band** (`core/overall_rank.py`): binary/interpolation search of FPL's public Overall league standings (league 314, 50/page) for the AI's points total, with the exact tied rank range. This is exact only as a *from-GW1* total and is labelled as context, not the AI's rank, because the AI started in GW8. Requests are sequential, spaced, budgeted and cached for an hour in the UI; any standings failure falls back to the sampled estimate alone.

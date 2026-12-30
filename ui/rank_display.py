@@ -1,13 +1,10 @@
 """Shared rank display for the public proof page and the internal AI page.
 
-Two numbers, labelled so they cannot be confused:
+Only the fair since-GW8 rank is shown:
 
-1. Fair since-GW8 estimate -- sampled managers scored over the same
+Fair since-GW8 estimate -- sampled managers scored over the same
    gameweeks as the AI, with a 95% confidence interval, sample size and
    coverage.  This is the headline comparison.
-2. Overall-league band -- where the AI's points total would sit in FPL's
-   Overall league (league 314) *as if scored from GW1*.  The AI started
-   later, so this band is context, not its rank, and is labelled as such.
 
 Formatting helpers are pure (unit-tested); only ``render_rank_section``
 touches Streamlit.
@@ -18,23 +15,6 @@ from __future__ import annotations
 def fmt_rank(n) -> str:
     return f"{int(round(n)):,}"
 
-
-def band_text(band) -> str | None:
-    """One-line Overall-league band, or None when unavailable."""
-    if not band:
-        return None
-    best, worst = band["rank_best"], band["rank_worst"]
-    if band.get("above_leader"):
-        core = "above the current Overall leader (would be rank 1)"
-    elif band.get("below_last"):
-        core = f"below the last manager in the Overall league (rank {fmt_rank(best)}+)"
-    elif best == worst:
-        core = f"rank {fmt_rank(best)}"
-    else:
-        core = f"rank {fmt_rank(best)}-{fmt_rank(worst)} (tied on {band['points']} pts)"
-    return (f"{band['points']} pts as a from-GW1 total would sit at {core} "
-            f"of {fmt_rank(band['total_players'])} in the Overall league. "
-            "The AI started later, so this is context, not its rank.")
 
 
 def estimate_text(est, ai_total, start_gw, through_gw) -> str:
@@ -84,13 +64,10 @@ METHODOLOGY = (
     "This is an estimate, not an exact rank. Method: the fair estimate draws manager IDs uniformly, stratified "
     "across the ID range, scores each over exactly the AI's gameweeks, "
     "excludes not-found IDs and managers who were not present for the "
-    "whole window, and reports a Wilson 95% interval. The Overall-league "
-    "band binary-searches FPL's public Overall league standings "
-    "(league 314) for the AI's points total; it is exact for a from-GW1 "
-    "total and only context here, because the AI started in GW8.")
+    "whole window, and reports a Wilson 95% interval. This since-GW8 fair "
+    "estimate is the only rank shown for the AI.")
 
-
-def render_rank_section(est, band, ai_total, start_gw, through_gw):
+def render_rank_section(est, ai_total, start_gw, through_gw):
     import streamlit as st
 
     st.markdown("#### Rank")
@@ -98,10 +75,4 @@ def render_rank_section(est, band, ai_total, start_gw, through_gw):
     sample = sample_text(est)
     if sample:
         st.caption(sample)
-    band_line = band_text(band)
-    if band_line:
-        st.markdown(band_line)
-    else:
-        st.caption("Overall-league band unavailable right now; "
-                   "the sampled estimate above is unaffected.")
     st.caption(METHODOLOGY)
