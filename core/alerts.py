@@ -11,6 +11,7 @@ import pandas as pd
 from . import config as C
 from . import decision, insights, optimizer, team
 from .model import plan_scores, safe_xp
+from .squad import Squad
 
 KINDS = (("24h", 4.0, 30.0), ("3h", 0.0, 4.0))  # (kind, hours-left lower bound exclusive, upper bound inclusive)
 REVEAL_WINDOW_HOURS = 48.0  # reveal alert stays due this long after the deadline (catch-up)
@@ -25,7 +26,6 @@ def due_kind(hours_left: float) -> str | None:
 
 
 def due_reveal(hours_left: float) -> bool:
-    """Reveal alert is due from the deadline for REVEAL_WINDOW_HOURS after it."""
     return -REVEAL_WINDOW_HOURS < hours_left <= 0.0
 
 
@@ -47,7 +47,7 @@ def hours_left(out, now: datetime | None = None) -> float | None:
 def analyze(out, data: dict) -> dict:
     """data: the dict core.team.load_user_team returns. Captain, the roll/transfer verdict, and any squad warnings."""
     df = out.df
-    squad = team.squad_of(df, data["ids"], data["info"], out.next_gw)
+    squad = Squad.from_ids(df, data["ids"], data["info"], out.next_gw)
     mine = squad.xp.copy()
     mine["xp"] = safe_xp(mine, "xp", 1)
     xi, bench = optimizer.pick_xi(mine, locked_out={i for i in data["ids"]
@@ -87,8 +87,6 @@ def format_message(out, an: dict, hours: float, url: str) -> str:
 
 
 def format_generic_message(out, hours: float, url: str) -> str:
-    """Deadline alert without personalization (no linked team, or analysis failed).
-    The alert still lands; personalization is a bonus, not a dependency."""
     lines = [f"⏰ GW{out.next_gw} deadline in {hours:.0f}h — {out.deadline:%a %d %b, %H:%M} UTC", "",
              "Check your captain, transfers and bench before the deadline.",
              "The AI team is locked before the deadline and revealed after it."]
@@ -99,16 +97,14 @@ def format_generic_message(out, hours: float, url: str) -> str:
 
 def format_reveal_message(gw: int, url: str) -> str:
     lines = [f"🔓 GW{gw} deadline passed — the AI team is revealed", "",
-             "Squad, captain and proof chain are now public. "
-             "Download the share card from the proof page."]
+             "Squad, captain and proof chain are now public. Download the share card from the proof page."]
     if url:
         lines += ["", f"See the reveal: {url.rstrip('/')}?proof=1", url]
     return "\n".join(lines)
 
 
-WELCOME = ("✅ Deadline alerts are on. You'll get a message about a day before each deadline, "
-           "again a few hours before it, and a reveal message once the AI team is public, "
-           "with your captain, the transfer verdict and any squad warnings. "
+WELCOME = ("✅ Deadline alerts are on. You'll get a message about a day before each deadline, again a few hours before it, "
+           "and a reveal message once the AI team is public, with your captain, the transfer verdict and any squad warnings. "
            "Turn them off any time in the app.")
 
 
@@ -128,7 +124,7 @@ def _finish(store, user_id, gw, kind, status, detail=None, now=None) -> None:
 def _deliver(users, gw, kind, message_for, send, store, now, log) -> None:
     for user in users:
         if not _claim(store, user["id"], gw, kind, now):
-            continue  # already claimed/sent: dedupe, alert_log already has the row
+            continue
         try:
             send(user["to"], message_for(user, log))
         except Exception as exc:
@@ -141,11 +137,6 @@ def _deliver(users, gw, kind, message_for, send, store, now, log) -> None:
 
 def run(out, users: list[dict], send, loader=None, now: datetime | None = None,
         url: str = "", store=None) -> list[str]:
-    """Send the due alert to each user who hasn't had it. Returns a log.
-
-    Catch-up: if the 24h run was delayed/missed and only the 3h window is left,
-    the 24h alert is recorded as skipped (superseded) in alert_log and the 3h
-    alert still goes out with the true time left — one message, not two."""
     from . import user_store
     store = store or user_store
     now = now or datetime.now(timezone.utc)
@@ -178,7 +169,6 @@ def run(out, users: list[dict], send, loader=None, now: datetime | None = None,
 
 def run_reveal(gw: int, deadline, users: list[dict], send,
                now: datetime | None = None, url: str = "", store=None) -> list[str]:
-    """Reveal alert for a just-passed deadline; deduped like the others."""
     from . import user_store
     store = store or user_store
     now = now or datetime.now(timezone.utc)
