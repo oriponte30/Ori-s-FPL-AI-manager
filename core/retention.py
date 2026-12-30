@@ -153,7 +153,7 @@ def landing_stats(public, fair_rank_label=None):
     season = public.get("season") or {}
     chain = public.get("chain") or {}
     focus = public.get("focus") or {}
-    total = chain.get("total") or 0
+    total = chain.get("total") or len(chain.get("links") or [])
     if total and chain.get("ok"):
         chain_label = "Proof chain verified"
     elif total:
