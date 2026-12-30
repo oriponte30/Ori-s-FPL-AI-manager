@@ -137,12 +137,16 @@ with it over the same gameweeks (page "🏆 Beat the AI").
 
 The AI manager's picks stay hidden until the gameweek deadline, like a real manager's. Before the deadline, when a decision is finalised inside the lead window, the weekly job seals it in `proof_locks` (`core/proof.py`, storage in `core/ai_store.py`) and the commitment is logged:
 
-`commitment = SHA-256(salt + canonical record + previous commitment)`
+`commitment = SHA-256(salt + "\n" + canonical record + "\n" + previous commitment)`
 
 - The canonical record binds the squad, played ids (Free Hit included), XI and bench order, captain, vice, chip, transfers, hit, free transfers before/after, bank and buy prices. The salt is random per lock and stays sealed until the deadline, so the published commitment alone reveals nothing about the picks.
 - If the decision changes before the deadline, a new version row is added; every version stays visible and only the latest pre-deadline version is binding. Locks are insert-only: they are never updated or deleted (`clear_all` deliberately does not touch them); the only change ever made is marking a lock revealed, once, at or after its deadline.
 - At the deadline the salt and record are revealed and anyone can recompute the commitment and check it matches. Commitments chain across gameweeks, so rewriting an old week breaks the chain. A week with no lock is reported as a gap in the chain, never backdated.
-- History before GW19 (including GW8-17) has no commitments and is shown as before; the hash chain starts at GW19. A public verification page is a later phase; this phase is the engine, storage, weekly wiring and tests (`tests/test_proof.py`).
+- History before GW19 (including GW8-17) has no commitments and is shown as before; the hash chain starts at GW19. Tests: `tests/test_proof.py` (engine) and `tests/test_proof_public.py` (public gating and internal hiding).
+
+### Public proof page (no sign-in)
+
+Add `?proof=1` to the app address for the public, shareable proof page -- no account needed. Before a deadline it shows only the binding commitment hash, when it was locked, the reveal countdown and the revealed history; the picks, salt and record are never sent to the page before the deadline. At the deadline the squad, XI, bench order, captain, vice, transfers and chip are revealed with the salt and canonical record, verification is recomputed live, and the hash chain across gameweeks is checked from the published hashes. The page also offers a JSON download of exactly that public data (sealed data excluded before the deadline) and shows GW8-17 as normal season history with detailed points (hash commitments start at GW19). The internal Beat-the-AI page hides the next gameweek's picks the same way, even for signed-in users: locked status, hash and reveal time only, until the deadline.
 
 ## More features
 * **Stay signed in**: logging in sets a 30-day cookie holding a random token (only its SHA-256 hash is stored in the database,

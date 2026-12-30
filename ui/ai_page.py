@@ -2,7 +2,7 @@
 
 The page shows, top to bottom: the AI's squad for the gameweek being played right now with every player's live points, its
 points this gameweek and across the season, the comparison with real managers (from the AI's first gameweek only), the squad
-it has picked for the next gameweek, and the past gameweeks."""
+the sealed commitment for the next gameweek (picks hidden until the deadline), and the past gameweeks."""
 from __future__ import annotations
 
 import time
@@ -12,7 +12,7 @@ import pandas as pd
 import streamlit as st
 
 from core import worldrank
-from core import ai_live, ai_manager, ai_moves, auth, team
+from core import ai_live, ai_manager, ai_moves, ai_store, auth, proof, proof_public, team
 from core import config as C
 
 from . import data, extra_pages
@@ -313,32 +313,134 @@ def _live_section(out, players, weeks, results, cur):
     return net
 
 
-def _next_section(players, weeks, cur):
+def next_section_model(events, weeks, cur, locks, now=None):
+    """What the next-gameweek section may show, as plain data.
+
+    The bot's next picks are hidden until the deadline, exactly like a
+    real manager's team -- for logged-in users too. This model therefore
+    contains only the gameweek, its deadline, the countdown and the
+    public commitment view (hash + locked-at) from
+    core.proof_public; it never reads the sealed week's squad, captain,
+    transfers, chip or reason. Pure and unit-tested with sentinel picks.
+    """
+    now = now or datetime.now(timezone.utc)
+    deadlines = proof_public.deadline_map(events)
+    hidden = proof_public.hidden_gws(weeks, deadlines, now, cur)
+    if not hidden:
+        later = [g for g in weeks if cur is None or g > cur]
+        return {"state": "none" if not later else "visible",
+                "gw": None, "deadline": None, "countdown": "",
+                "commitment": None, "commitments": []}
+    gw = hidden[0]
+    deadline = deadlines.get(gw)
+    rows = [r for r in (locks or []) if int(r.get("gw") or -1) == gw]
+    binding = proof.binding_lock(rows, gw) if rows else None
+    views = [proof_public.commitment_view(
+        row,
+        binding=binding is not None and int(row.get("version") or 0)
+        == int(binding.get("version") or 0),
+        deadline=deadline, now=now) for row in rows]
+    binding_view = next((v for v in views if v["binding"]), None)
+    seconds = None
+    if deadline is not None:
+        seconds = max(0.0, (deadline - now).total_seconds())
+    return {
+        "state": proof_public.LOCKED_SEALED if binding_view
+                 else proof_public.AWAITING_LOCK,
+        "gw": gw,
+        "deadline": deadline.isoformat() if deadline else None,
+        "countdown": proof_public.countdown_text(seconds),
+        "commitment": binding_view,
+        "commitments": views,
+    }
+
+
+def visible_moves(moves, weeks, events, cur, now=None):
+    """Moves with every still-sealed gameweek removed.
+
+    A planned move (transfer, chip, captain change, lineup swap) is a
+    pick, so it stays hidden until that gameweek's deadline -- the moves
+    list must not become a side channel around the sealed squad.
+    Returns (visible_moves, hidden_gameweeks).
+    """
+    now = now or datetime.now(timezone.utc)
+    deadlines = proof_public.deadline_map(events)
+    hidden = set(proof_public.hidden_gws(weeks, deadlines, now, cur))
+    # A move for a week with no stored record is still gated by deadline.
+    hidden |= {int(m["gw"]) for m in moves or []
+               if not proof_public.is_revealed(m["gw"], deadlines, now)
+               and (cur is None or int(m["gw"]) > cur)}
+    visible = [m for m in moves or [] if int(m["gw"]) not in hidden]
+    return visible, sorted(hidden)
+
+
+def _next_section(out, players, weeks, cur):
+    """Next gameweek: locked status + commitment hash, never the picks."""
     later = [g for g in weeks if cur is None or g > cur]
-    if not later:
-        st.markdown("<div class='ai-note'>The AI picks its next squad about 30 hours before the next deadline, using the latest team news. "
-                    "It appears here then.</div>", unsafe_allow_html=True)
+    locks = []
+    if later:
+        try:
+            locks = ai_store.load_proof_locks()
+        except Exception:
+            locks = []  # storage hiccup: still show sealed, never picks
+    model = next_section_model(out.events, weeks, cur, locks)
+    if model["state"] == "none":
+        st.markdown("<div class='ai-note'>The AI picks its next squad about "
+                    "30 hours before the next deadline, using the latest "
+                    "team news. Its commitment hash will appear here "
+                    "then; the picks stay hidden until the deadline.</div>",
+                    unsafe_allow_html=True)
         return
-    nxt = weeks[max(later)]
-    section_head("🔮", f"AI squad for GW{nxt['gw']}", "locked at the deadline")
-    chips_used = ai_manager.chips_used_before(weeks, nxt["gw"] + 1)
-    left = [C.CHIP_NAMES[k] for k, ok in team.chips_available(chips_used, nxt["gw"] + 1).items() if ok]
-    stat_tiles([("Free transfers next week", str(nxt["ft_after"]), "", ""), ("Bank", f"£{nxt['bank']:.1f}m", "", ""),
-                ("Chip this week", C.CHIP_NAMES.get(nxt["chip"], "—"), "", "gold" if nxt["chip"] else "")])
-    draw_readonly_squad(nxt["info"], players)
-    st.markdown("<div class='legend'>Cards show £ price · xP = expected points next gameweek · C/V captain/vice. "
-                "A Free Hit squad is the one-week team that is actually played.</div>", unsafe_allow_html=True)
-    with st.expander("📋 Squad list (tap a player for his profile)"):
-        _squad_rows(players, nxt, "ainext")
-    st.markdown(nxt["reason"])
-    st.caption("Chips still available this half-season: " + (", ".join(left) or "none") + ". The squad can still change until "
-               "the deadline as team news arrives.")
+    if model["state"] == "visible":
+        return  # deadline passed: the live section above shows the team
+    gw = model["gw"]
+    section_head("\U0001f512", f"AI squad for GW{gw}",
+                 "hidden until the deadline, like a real manager's team")
+    binding = model["commitment"]
+    if binding is None:
+        st.markdown("<div class='ai-note'>\u23f3 <b>Awaiting lock.</b> "
+                    "No commitment has been published for this gameweek "
+                    "yet. When the bot locks its picks, the hash appears "
+                    "here and on the public proof page; the picks "
+                    "themselves are revealed at the deadline.</div>",
+                    unsafe_allow_html=True)
+    else:
+        st.markdown("<div class='ai-note'>\U0001f512 <b>Locked \u00b7 "
+                    "sealed.</b> The picks are committed by hash and "
+                    "hidden until the deadline. Nobody \u2014 logged in "
+                    "or not \u2014 sees the squad, captain, transfers "
+                    "or chip before then.</div>", unsafe_allow_html=True)
+        st.code(binding["commitment"], language=None)
+        st.caption(f"Commitment (version {binding['version']}, binding) "
+                   f"\u00b7 locked {binding.get('locked_at') or ''} \u00b7 "
+                   f"deadline {model.get('deadline') or ''}"
+                   + (f" \u00b7 reveal in {model['countdown']}"
+                      if model.get("countdown") else ""))
+        others = [v for v in model["commitments"] if not v["binding"]]
+        if others:
+            with st.expander("All commitment versions for this gameweek"):
+                for view in model["commitments"]:
+                    st.code(view["commitment"], language=None)
+                    st.caption(f"version {view['version']}"
+                               + (" \u00b7 binding" if view["binding"] else "")
+                               + f" \u00b7 locked {view.get('locked_at') or ''}")
+    st.caption("Public proof page: add ?proof=1 to the app address "
+               "\u2014 no sign-in needed. At the deadline the picks, "
+               "salt and record are revealed there and the hash can be "
+               "recomputed by anyone.")
 
 
 def _moves_section(out, players, weeks, results, cur):
     """Every gameweek where the AI did something: transfers, a chip, a hit, lineup swaps, a new captain, automatic subs."""
-    moves = ai_moves.all_moves(weeks, results, players)
+    moves, hidden_move_gws = visible_moves(
+        ai_moves.all_moves(weeks, results, players), weeks, out.events, cur)
     section_head("🔁", "The AI's moves", "only gameweeks where it changed something")
+    for gw in hidden_move_gws:
+        st.markdown(f"<div class='mv-card plan'><div class='mv-h'><b>GW{gw}</b>"
+                    "<span class='mv-plan'>\U0001f512 sealed until the deadline</span>"
+                    "</div><div class='mv-l'>Transfers, chip, captain and lineup "
+                    "for this gameweek are hidden until its deadline, like a "
+                    "real manager's moves.</div></div>", unsafe_allow_html=True)
     if not moves:
         st.markdown("<div class='ai-note'>No moves yet. The AI hasn't made a transfer, played a chip, changed its lineup or had an automatic "
                     "substitution. Each one appears here the moment it happens.</div>", unsafe_allow_html=True)
@@ -347,7 +449,7 @@ def _moves_section(out, players, weeks, results, cur):
     st.markdown(_CHIP_CSS, unsafe_allow_html=True)
     for m in moves:
         gw = m["gw"]
-        planned = cur is None or gw > cur                    # the deadline hasn't passed: the squad can still change
+        planned = False  # sealed weeks were filtered out above; shown moves are final
         bits = []
         if m["chip"]:
             bits.append(f"<span class='mv-chip'>{esc(C.CHIP_NAMES.get(m['chip'], m['chip']))}</span>")
@@ -432,7 +534,7 @@ def ai_page(out, players):
         _everyone_section(out, weeks, results, cur)
         _world_section(out, weeks, results)
     _moves_section(out, players, weeks, results, cur)
-    _next_section(players, weeks, cur)
+    _next_section(out, players, weeks, cur)
     _history(players, weeks, results, cur)
     if results:
         extra_pages.report_card_panel(weeks, results)
