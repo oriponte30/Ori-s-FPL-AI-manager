@@ -1,7 +1,12 @@
-"""Deadline alerts, framework-free so a scheduled job can run them without Streamlit: about a day before the deadline and
-again a few hours before, each user who opted in gets their captain, the roll/transfer verdict and any squad warnings, by
-email or WhatsApp. Phase 4 adds a reveal alert after the deadline, wide catch-up windows, claim-before-send dedupe, a
-generic fallback when personalization fails, and alert_log outcomes (sent/failed/skipped) so failures are visible."""
+"""Deadline alerts, framework-free so a scheduled job can run them without Streamlit: about a day before and
+again a few hours before, each user who opted in gets their captain, the roll/transfer verdict and any
+squad warnings by email or WhatsApp. Phase 4 adds a reveal alert after the deadline, wide catch-up windows,
+claim-before-send dedupe, a generic fallback when personalization fails, and alert_log outcomes
+(sent/failed/skipped) so failures are visible, never silent.
+
+The model build + send lives in scripts/send_alerts.py (run by .github/workflows/alerts.yml). Everything here
+is pure or takes injected callables, so tests mock the send and never message a real user.
+"""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -45,60 +50,94 @@ def hours_left(out, now: datetime | None = None) -> float | None:
 
 
 def analyze(out, data: dict) -> dict:
-    """data: the dict core.team.load_user_team returns. Captain, the roll/transfer verdict, and any squad warnings."""
-    df = out.df
-    mine = df[df["id"].isin(data["ids"])].copy()
-    mine["multiplier"] = mine["id"].map(lambda i: data["info"].get(i, {}).get("multiplier", 1))
-    mine["xp"] = safe_xp(mine, "xp", 1)
-    xi, bench = optimizer.pick_xi(mine, locked_out={i for i in data["ids"]
-                                                    if data["info"][i].get("multiplier", 1) == 0})
-    cap = insights.captain_pick(xi, mine, data["info"], out.flags, out.next_gw)
-    ctx = decision.Context(gw=out.next_gw, bank=float(data["bank"]), free_transfers=int(data["free_transfers"]),
-                           chips={k: int(v) for k, v in (data.get("chips") or {}).items()},
-                           flags=dict(out.flags), built_at=out.built_at, horizon=out.horizon)
-    plan = optimizer.optimize(df, data["ids"], data["info"], ctx.free_transfers, ctx.bank, out.next_gw, out.horizon,
-                              flags=out.flags)
-    keep_held = pd.DataFrame([(i, 0) for i in data["ids"] if data["info"][i].get("multiplier", 1) == 0],
-                             columns=["id", "multiplier"])
-    verdict = decision.decide(ctx, plan, {int(s) for s in (plan.get("sell_ids") or [])}, df, data["ids"], data["info"])
-    health = insights.squad_health(df, data["ids"], data["info"], out.flags, out.next_gw)
-    return {"captain": cap, "verdict": verdict,
-            "health": [h for h in health if h["starter"] or h["severity"] != "minor"][:5]}
+    """data: the dict core.team.load_user_team returns. Returns captain, health and the roll/transfer verdict."""
+    players = out.df
+    ids = [int(i) for i in data["ids"]]
+    info = {int(k): v for k, v in data["info"].items()}
+    bank, selling = float(data["bank"]), {int(k): float(v) for k, v in data["selling"].items()}
+    free_left = max(0, int(data.get("ft_estimate", 1)) - int(data.get("already_made", 0)))
+    xs = safe_xp(players, 0)
+    xd = dict(zip(players.index, xs))
+    starters = [i for i in ids if info.get(i, {}).get("order", 99) <= 11] or ids
+    cur_cap = next((i for i, v in info.items() if v.get("is_cap")), None)
+    caps = insights.captain_picks(out, starters, current_captain=cur_cap, n=3)
+    health = insights.squad_health(out, ids, info, bank, selling)
+    verdict = {"kind": "unknown", "text": "", "moves": []}
+    if len(ids) == C.SQUAD_SIZE:
+        try:
+            plan = optimizer.optimize(players, plan_scores(players, C.DEFAULT_HORIZON), pd.Series(xs, index=players.index),
+                                      bank=bank, current_ids=ids, selling=selling, free_transfers=free_left,
+                                      chip=None, strategy="Hybrid", min_value=0.0)
+            if plan is not None:
+                dec = decision.evaluate_transfer_decision(ids, plan.ids, free_left, players=players, bank=bank,
+                                                          selling=selling, next_gw=out.next_gw)
+                nm = lambda i: players.at[i, "web_name"]  # noqa: E731
+                if dec.execute and dec.transfers:
+                    moves = [f"{nm(o)} → {nm(i)}" for o, i in dec.transfers]
+                    verdict = {"kind": "go", "moves": moves,
+                               "text": f"Make {len(moves)} transfer{'s' if len(moves) != 1 else ''}"
+                               + (f" (−{dec.hits} pts hit)" if dec.hits else " (no hit)")}
+                else:
+                    later = [f"{nm(o)} → {nm(i)}" for o, i in (dec.deferred or [])][:3]
+                    verdict = {"kind": "roll", "moves": later, "text": f"Roll your free transfer ({dec.ft_next} next week)"}
+        except Exception:  # noqa: BLE001 - alerts must still go out
+            pass
+    return {"captain": caps, "health": [h for h in health if h["starter"] or h["severity"] != "minor"][:4],
+            "verdict": verdict, "free_left": free_left}
 
 
-def format_message(out, an: dict, hours: float, url: str) -> str:
+def format_message(out, an: dict, hours: float, url: str = "") -> str:
+    gw = out.next_gw
+    d = out.deadline
+    when = f"{d:%a %d %b, %H:%M} UTC" if d is not None and str(d) != "NaT" else ""
+    head = f"⏰ GW{gw} deadline in {max(1, round(hours))}h" + (f" ({when})" if when else "")
+    lines = [head, ""]
     v = an["verdict"]
-    lines = [f"⏰ GW{out.next_gw} deadline in {hours:.0f}h — {out.deadline:%a %d %b, %H:%M} UTC", ""]
     if v["kind"] == "go":
-        lines.append("🔁 " + v["headline"])
-        lines.append("Make " + ", ".join(f"{o} → {i}" for o, i in v["moves"]) + f" ({v['sub']}).")
+        lines.append(f"🔁 {v['text']}:")
+        lines += [f"   • {m}" for m in v["moves"]]
     elif v["kind"] == "roll":
-        lines.append("✋ Roll your free transfer — " + v["sub"] + ".")
-    else:
-        lines.append("✋ " + v["headline"] + " — " + v["sub"] + ".")
-    cap = an["captain"]
-    own = f" (yours: {cap['own']})" if cap.get("own") and cap["own"] != cap["best"] else ""
-    lines.append(f"👑 Captain: {cap['best']} ({cap['xp']:.1f} xP){own}")
-    lines += [f"{h['icon']} {h['text']}" for h in an["health"]]
+        lines.append(f"⏸️ {v['text']}.")
+        if v["moves"]:
+            lines.append("   Plans for later: " + "; ".join(v["moves"]))
+    c = an["captain"]
+    if c["best"]:
+        b = c["best"]
+        line = f"👑 Captain: {b['name']} ({b['xp']:.1f} xP{', ' + b['opponent'] if b['opponent'] else ''})"
+        cur = c.get("current")
+        if cur and cur.get("id") != b["id"] and c["gain"] >= 0.5:
+            line += f" — you have {cur['name']} now, worth switching (+{c['gain']:.1f})"
+        elif cur and cur.get("id") == b["id"]:
+            line += " — already your captain ✅"
+        lines.append(line)
+    if an["health"]:
+        lines.append("")
+        lines.append("🚑 Injury news:")
+        for h in an["health"]:
+            rep = f" → try {h['replacement']['name']}" if h["replacement"] else ""
+            lines.append(f"   • {h['name']} ({h['status']}, {h['chance']:.0f}%){rep}")
     if url:
-        lines += ["", url]
+        lines += ["", f"Open the app: {url}"]
     return "\n".join(lines)
 
 
-def format_generic_message(out, hours: float, url: str) -> str:
+def format_generic_message(out, hours: float, url: str = "") -> str:
     """Deadline alert without personalization (no linked team, or analysis failed).
 
     The alert still lands; personalization is a bonus, not a dependency.
     """
-    lines = [f"⏰ GW{out.next_gw} deadline in {hours:.0f}h — {out.deadline:%a %d %b, %H:%M} UTC", "",
+    d = out.deadline
+    when = f"{d:%a %d %b, %H:%M} UTC" if d is not None and str(d) != "NaT" else ""
+    head = f"⏰ GW{out.next_gw} deadline in {max(1, round(hours))}h" + (f" ({when})" if when else "")
+    lines = [head, "",
              "Check your captain, transfers and bench before the deadline.",
              "The AI team is locked before the deadline and revealed after it."]
     if url:
-        lines += ["", url, f"{url.rstrip('/')}?proof=1"]
+        lines += ["", f"Open the app: {url}", f"{url.rstrip('/')}?proof=1"]
     return "\n".join(lines)
 
 
-def format_reveal_message(gw: int, url: str) -> str:
+def format_reveal_message(gw: int, url: str = "") -> str:
     lines = [f"🔓 GW{gw} deadline passed — the AI team is revealed", "",
              "Squad, captain and proof chain are now public. "
              "Download the share card from the proof page."]
@@ -107,10 +146,11 @@ def format_reveal_message(gw: int, url: str) -> str:
     return "\n".join(lines)
 
 
-WELCOME = ("✅ Deadline alerts are on. You'll get a message about a day before each deadline, "
-           "again a few hours before it, and a reveal message once the AI team is public — "
-           "your captain, the transfer verdict and any squad warnings. "
-           "Turn them off any time in the app.")
+WELCOME = ("✅ Deadline alerts are on for Ori's AI FPL manager.\n\n"
+           "About 24 hours and again 3 hours before each gameweek deadline you'll get a short message with: whether to make "
+           "transfers or roll your free one, who to captain, and any injury news for your squad. "
+           "After the deadline you'll also get a reveal message once the AI team is public.\n\n"
+           "To stop them, open the app, Account, Deadline alerts, Switch off.")
 
 
 def _claim(store, user_id, gw, kind, now) -> bool:
@@ -132,7 +172,7 @@ def _deliver(users, gw, kind, message_for, send, store, now, log) -> None:
             continue  # already claimed/sent: dedupe, alert_log already has the row
         try:
             send(user["to"], message_for(user, log))
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - recorded in alert_log, retried next run
             _finish(store, user["id"], gw, kind, "failed", detail=str(exc), now=now)
             log.append(f"failed {kind} alert for user {user['id']}: {exc}")
         else:
@@ -170,7 +210,7 @@ def run(out, users: list[dict], send, loader=None, now: datetime | None = None,
             return format_generic_message(out, hours, url)
         try:
             return format_message(out, analyze(out, loader(user["team_id"])), hours, url)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - generic alert still lands
             log.append(f"warning personalized analysis failed for user {user['id']}: {exc}; sent generic")
             return format_generic_message(out, hours, url)
 
