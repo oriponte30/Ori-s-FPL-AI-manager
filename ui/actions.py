@@ -6,7 +6,7 @@ import time
 
 import streamlit as st
 
-from core import api, auth, optimizer, team
+from core import api, auth, optimizer, retention, team
 from core.history import norm_name as norm
 from core.lineup import best_lineup
 from core.model import plan_scores, safe_xp
@@ -19,6 +19,8 @@ PAGE_SQUAD, PAGE_LAB, PAGE_DB, PAGE_SLEEP = "👕 My Squad", "🧪 AI Lab", "�
 PAGE_AI = "🏆 Beat the AI"
 PAGE_FIX, PAGE_CHIPS, PAGE_PRICE = "📅 Fixtures", "🎯 Chips", "💰 Prices"
 PAGE_PLAN, PAGE_SEASON = "🗓️ Planner", "📈 Season"
+PAGE_PROOF = "🔐 Proof"
+PAGE_LEAGUE = "🤖 Bot League"
 
 DEFAULTS = dict(
     squad=None, score={}, page=PAGE_SQUAD, view=None, market_pos=None, selected=None, mode=None, swap_src=None,
@@ -56,7 +58,7 @@ def sign_up(email: str, password: str, team_id: str, phone: str = ""):
     except auth.AuthError as e:
         ss.auth_error = ("signup", str(e))
         return
-    ss.user, ss.auth_error = user, None
+    retention.record_event_safe("signup"); ss.user, ss.auth_error = user, None
     _start_session(user)
     ss.recovery_notice = auth.generate_recovery_code(user.id)     # shown once, right after sign-up
     ss.team_id_input = user.team_id or ""           # no demo team for a brand-new account with no team linked

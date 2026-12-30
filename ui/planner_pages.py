@@ -238,8 +238,7 @@ def _chip_tab(rep: dict, players=None, out=None, ids=None):
 @st.cache_resource(ttl=900, show_spinner=False, max_entries=24)
 def _chip_reps(key, _out, ids, used, gw, active, bank, selling, ft):
     """The slow chip search, shared by every visit with the same squad (also survives a page reload)."""
-    return planner.chip_report(_out, list(ids), list(used), gw, 6, active, bank,
-                               dict(selling), ft)
+    return planner.chip_report(_out, list(ids), list(used), gw, 6, active, bank, dict(selling), ft)
 
 
 def chip_page(out, players):

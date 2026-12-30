@@ -91,17 +91,13 @@ def _connect():
                 conn.close()
 
 
-_DB_READY: set = set()          # database identities already initialised in this process
-
-
-def _db_identity() -> str:
-    return _db_url() or _sqlite_path()
+_DB_READY: set = set()          # databases already initialised in this process
 
 
 def init_db() -> None:
-    """Create the tables if they don't exist yet. Safe to call on every rerun: after the first successful run per
-    process and database it is a no-op (it used to cost several network round trips on every single click)."""
-    ident = _db_identity()
+    """Create the tables if they don't exist yet. After the first run per process and database this is a no-op
+    (it used to cost several network round trips on every single click)."""
+    ident = _db_url() or _sqlite_path()
     if ident in _DB_READY:
         return
     _init_db_now()
