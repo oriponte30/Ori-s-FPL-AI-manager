@@ -85,7 +85,7 @@ def alert_users() -> list[dict]:
         cur.execute("SELECT id, email, phone, team_id, alert_to FROM users "
                     "WHERE alert_to IS NOT NULL")
         rows = cur.fetchall()
-    return [{"id": r[0], "email": r[1], "phone": r[2], "team_id": r[3], "alert_to": r[4]}
+    return [{"id": r[0], "email": r[1], "phone": r[2], "team_id": r[3], "alert_to": r[4], "to": r[4]}
             for r in rows]
 
 
