@@ -221,3 +221,9 @@ TWILIO_FROM = "+1555..."
 
 Without them the code option is hidden and everything else works as before. Numbers typed like `054 123 4567` are read as
 Israeli by default (`FPL_DEFAULT_COUNTRY_CODE` changes that).
+
+### Accurate rank (Phase 3)
+
+Only the fair since-GW8 rank is shown on the public proof page and the internal AI page (`ui/rank_display.py`):
+
+- **Fair since-GW8 estimate** (`core/worldrank.py`): manager IDs drawn uniformly, stratified across the ID range, each scored over exactly the AI's gameweeks. Not-found IDs are excluded (never stored/counted as 0 points), partial-window managers are excluded from the headline cohort, and the result carries a Wilson 95% interval, percentile, sample size, found/attempted coverage and the sampled points distribution.

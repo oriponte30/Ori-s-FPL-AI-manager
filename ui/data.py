@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import streamlit as st
 
-from core import ai_manager, ai_runner, ai_store, api, history, league, pipeline, team, worldrank
+from core import (ai_manager, ai_runner, ai_store, api, history, league,
+                  pipeline, team, worldrank)
 from core import config as C
 from core.model import plan_scores
 from core.optimizer import best_possible_points

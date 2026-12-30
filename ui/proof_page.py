@@ -21,7 +21,7 @@ from zoneinfo import ZoneInfo
 import streamlit as st
 
 from core import ai_store, auth as auth_core, config as C, proof_public
-from . import data
+from . import data, rank_display
 from .components import esc, section_head, stat_tiles
 
 ISRAEL = ZoneInfo("Asia/Jerusalem")
@@ -409,6 +409,14 @@ def _render(public: dict, players) -> None:
     _focus_section(public, players)
     _revealed_weeks_section(public, players)
     _chain_section(public)
+    season = public["season"]
+    if season["gameweeks_scored"] and season["first_gw"]:
+        # Read-only: sampling is collected internally/by script, never by
+        est = data.world_estimate(season["net_points"], season["first_gw"],
+                                  season["last_gw"])
+        rank_display.render_rank_section(est, season["net_points"],
+                                         season["first_gw"],
+                                         season["last_gw"])
     _history_section(public, players)
     st.download_button(
         "\u2b07\ufe0f Download public proof data (JSON)",

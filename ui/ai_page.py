@@ -15,7 +15,7 @@ from core import worldrank
 from core import ai_live, ai_manager, ai_moves, ai_store, auth, proof, proof_public, team
 from core import config as C
 
-from . import data, extra_pages
+from . import data, extra_pages, rank_display
 from . import charts
 from .components import draw_readonly_squad, esc, player_rows, section_head, stat_tiles
 
@@ -242,13 +242,8 @@ def _world_section(out, weeks, results):
                 f"<div style='position:absolute;left:{pos:.1f}%;top:-5px;width:4px;height:20px;border-radius:2px;background:#fff;box-shadow:0 0 0 2px #0d1b2a'></div></div>"
                 "<div style='display:flex;justify-content:space-between;font-size:12px;opacity:.7;margin:0 4px 6px'><span>Last</span><span>Average</span><span>First</span></div>",
                 unsafe_allow_html=True)
-    extra = ""
-    if "top_pct_full" in est:
-        extra = (f" Among managers who played every week since GW{start}: top {est['top_pct_full']:.1f}% "
-                 f"(range {est['top_pct_full_lo']:.1f}% to {est['top_pct_full_hi']:.1f}%).")
-    st.caption(f"This is an estimate, not an exact rank: FPL doesn't publish every team's points, so {est['n']:,} randomly chosen teams were read and "
-               f"the AI was compared with them. About top {top:.1f}% of everyone.{extra} Weeks a manager didn't play count as 0 points. "
-               "The range narrows as the sample grows.")
+    rank_display.render_rank_section(
+        est, ai_total, start, through)
 
 
 # ---- live section -----------------------------------------------------------------------------------------------------
