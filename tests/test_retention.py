@@ -1,6 +1,7 @@
 """Phase 4 retention: alert dedupe/timing/reveal, share gating, landing demo,
 analytics. All sends are mocks; no real alert is ever sent from tests."""
 import io
+import uuid
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -12,7 +13,9 @@ from core import alerts, auth, retention, user_store
 NOW = datetime(2026, 12, 30, 12, 0, tzinfo=timezone.utc)
 
 
-def _user(email="a@x.co", team_id=None):
+def _user(email=None, team_id=None):
+    # Unique email per call: the test DB is shared across the suite.
+    email = email or f"u{uuid.uuid4().hex}@x.co"
     user = auth.create_user(email, "password123", team_id=team_id)
     user_store.set_alert_to(user.id, email)
     return {"id": user.id, "to": email, "team_id": team_id}
@@ -89,10 +92,10 @@ def test_send_failure_is_logged_and_retried():
 
 
 def test_alert_users_without_team_are_included():
-    _user("noteam@x.co", team_id=None)
-    _user("team@x.co", team_id=123)
+    noteam = _user(team_id=None)
+    team = _user(team_id=123)
     emails = {u["to"] for u in user_store.alert_users()}
-    assert emails == {"noteam@x.co", "team@x.co"}
+    assert {noteam["to"], team["to"]} <= emails  # shared DB: subset, not equality
 
 
 def _public(revealed=True):
@@ -146,21 +149,27 @@ def test_landing_stats_and_demo_data():
 
 
 def test_analytics_events_dedupe_and_summary():
+    # Shared DB (app tests record events too): assert deltas, not absolutes.
+    def totals():
+        return {r["event"]: r for r in retention.analytics_summary(now=NOW)}
+
+    before = totals()
+    uid = uuid.uuid4().int % 10**9
     assert retention.record_event("landing_view", now=NOW)
     assert retention.record_event("proof_view", now=NOW)
     assert retention.record_event("signup", now=NOW)
     state = {}
-    assert retention.record_weekly_return(state, 42, now=NOW)
-    assert not retention.record_weekly_return(state, 42, now=NOW)  # same session
+    assert retention.record_weekly_return(state, uid, now=NOW)
+    assert not retention.record_weekly_return(state, uid, now=NOW)  # same session
     assert not retention.record_event(
-        "weekly_return", dedupe_key=retention.weekly_dedupe_key(42, NOW), now=NOW)
+        "weekly_return", dedupe_key=retention.weekly_dedupe_key(uid, NOW), now=NOW)
     assert retention.record_once(state, "landing_view", now=NOW)
     assert not retention.record_once(state, "landing_view", now=NOW)  # rerun guard
-    summary = {r["event"]: r for r in retention.analytics_summary(now=NOW)}
-    assert summary["landing_view"]["total"] == 2
-    assert summary["proof_view"]["last_7d"] == 1
-    assert summary["signup"]["total"] == 1
-    assert summary["weekly_return"]["total"] == 1
+    after = totals()
+    assert after["landing_view"]["total"] - before["landing_view"]["total"] == 2
+    assert after["proof_view"]["last_7d"] - before["proof_view"]["last_7d"] == 1
+    assert after["signup"]["total"] - before["signup"]["total"] == 1
+    assert after["weekly_return"]["total"] - before["weekly_return"]["total"] == 1
     with pytest.raises(ValueError):
         retention.record_event("email_opened")
     assert not retention.record_event_safe(
