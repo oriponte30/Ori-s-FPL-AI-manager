@@ -6,9 +6,11 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+import pandas as pd
+
 from . import config as C
 from . import decision, insights, optimizer, team
-from .model import safe_xp
+from .model import plan_scores, safe_xp
 
 KINDS = (("24h", 4.0, 30.0), ("3h", 0.0, 4.0))  # (kind, hours-left lower bound exclusive, upper bound inclusive)
 REVEAL_WINDOW_HOURS = 48.0  # reveal alert stays due this long after the deadline (catch-up)
@@ -48,16 +50,18 @@ def analyze(out, data: dict) -> dict:
     squad = team.squad_of(df, data["ids"], data["info"], out.next_gw)
     mine = squad.xp.copy()
     mine["xp"] = safe_xp(mine, "xp", 1)
-    ranked = mine.sort_values("xp", ascending=False)
-    cap = {"best": ranked.iloc[0]["name"], "xp": float(ranked.iloc[0]["xp"]),
-           "own": next((r["name"] for _, r in mine.iterrows() if r["multiplier"] == 2), None)}
+    xi, bench = optimizer.pick_xi(mine, locked_out={i for i in data["ids"]
+                                                    if data["info"][i].get("multiplier", 1) == 0})
+    xd = df[df["id"].isin(data["ids"])]
+    cap = insights.captain_pick(xi, xd, data["info"], out.flags, out.next_gw)
     ctx = decision.Context(gw=out.next_gw, bank=float(data["bank"]), free_transfers=int(data["free_transfers"]),
                            chips={k: int(v) for k, v in (data.get("chips") or {}).items()},
                            flags=dict(out.flags), built_at=out.built_at, horizon=out.horizon)
     plan = optimizer.optimize(df, data["ids"], data["info"], ctx.free_transfers, ctx.bank, out.next_gw, out.horizon,
                               flags=out.flags)
-    sell = {int(s) for s in (plan.get("sell_ids") or [])}
-    verdict = decision.decide(ctx, plan, sell, df, data["ids"], data["info"])
+    keep_held = pd.DataFrame([(i, 0) for i in data["ids"] if data["info"][i].get("multiplier", 1) == 0],
+                             columns=["id", "multiplier"])
+    verdict = decision.decide(ctx, plan, {int(s) for s in (plan.get("sell_ids") or [])}, df, data["ids"], data["info"])
     health = insights.squad_health(df, data["ids"], data["info"], out.flags, out.next_gw)
     return {"captain": cap, "verdict": verdict,
             "health": [h for h in health if h["starter"] or h["severity"] != "minor"][:5]}
@@ -66,12 +70,13 @@ def analyze(out, data: dict) -> dict:
 def format_message(out, an: dict, hours: float, url: str) -> str:
     v = an["verdict"]
     lines = [f"⚽ GW{out.next_gw} deadline in {hours:.0f}h — {out.deadline:%a %d %b, %H:%M} UTC", ""]
-    if v["kind"] == "transfer":
-        lines.append("🔁 Transfer: " + ", ".join(f"{o} → {i}" for o, i in v["moves"]))
+    if v["kind"] == "go":
+        lines.append("🔁 " + v["headline"])
+        lines.append("Make " + ", ".join(f"{o} → {i}" for o, i in v["moves"]) + f" ({v['sub']}).")
     elif v["kind"] == "roll":
-        lines.append(f"✋ Roll your transfer (bank it, {v['ft_next']} free next week)")
+        lines.append("✋ Roll your free transfer — " + v["sub"] + ".")
     else:
-        lines.append("✅ No transfers needed")
+        lines.append("✋ " + v["headline"] + " — " + v["sub"] + ".")
     cap = an["captain"]
     own = f" (yours: {cap['own']})" if cap.get("own") and cap["own"] != cap["best"] else ""
     lines.append(f"👑 Captain: {cap['best']} ({cap['xp']:.1f} xP){own}")
