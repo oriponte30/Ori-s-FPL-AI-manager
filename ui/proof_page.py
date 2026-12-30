@@ -2,7 +2,7 @@
 
 Reached as ``?proof=1`` and rendered by app.py **before** the sign-in gate,
 so anyone can open it without an account. The page is read-only: it never
-runs the AI cycle, never writes to the database and never touches session
+runs the AI cycle, writes nothing except an anonymous proof-view count and never touches session
 state beyond the shared theme CSS app.py already applied.
 
 Everything shown comes from core.proof_public.build_public_proof -- the
@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 
 import streamlit as st
 
-from core import ai_store, auth as auth_core, config as C, proof_public
+from core import ai_store, auth as auth_core, config as C, proof_public, retention
 from . import data, rank_display
 from .components import esc, section_head, stat_tiles
 
@@ -469,4 +469,5 @@ def proof_page() -> None:
     def _fragment() -> None:
         public, players = _load_public()
         _render(public, players)
+    retention.record_once(st.session_state, "proof_view")
     st.fragment(run_every=30)(_fragment)()
