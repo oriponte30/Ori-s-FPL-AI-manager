@@ -15,7 +15,7 @@ def _fair_rank(public):
     if season.get("net_points") is None:
         return None, "Fair-rank estimate pending."
     est = data.world_estimate(season["net_points"], season.get("first_gw"),
-                              season.get("last_gw"))
+                              season.get("last_gw")) or {}
     label = f"≈{rank_display.fmt_rank(est['rank'])}" if est.get("ready") else None
     return label, rank_display.estimate_text(est)
 
