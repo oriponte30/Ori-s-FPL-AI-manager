@@ -36,6 +36,7 @@ PBKDF2_ROUNDS = 120_000
 
 _lock = threading.Lock()          # SQLite allows one writer at a time; this keeps concurrent signups from racing
 _pg_pool = None
+_pg_pool_lock = threading.Lock()
 
 
 class AuthError(ValueError):
@@ -63,24 +64,60 @@ def _sqlite_path() -> str:
     return os.environ.get("FPL_AUTH_DB", os.path.join(os.path.dirname(os.path.dirname(__file__)), "fpl_auth.db"))
 
 
+def _get_pg_pool(url):
+    # Create the shared pool exactly once. Streamlit serves sessions on
+    # separate threads, so two cold-start threads could otherwise both
+    # see _pg_pool is None, create two pools, and the second would
+    # overwrite the global -- leaving the first thread to putconn() a
+    # connection into a pool that never issued it (PoolError: trying to
+    # put unkeyed connection). Callers keep the returned local reference
+    # so putconn always goes back to the issuing pool.
+    global _pg_pool
+    if _pg_pool is None:
+        with _pg_pool_lock:
+            if _pg_pool is None:
+                import psycopg2.pool
+
+                _pg_pool = psycopg2.pool.ThreadedConnectionPool(1, 10, url)
+    return _pg_pool
+
+
+def _return_pg_conn(pool, conn, key, close=False):
+    # Never let putconn crash the caller: if the pool no longer knows
+    # this connection (already returned, or pool replaced/closed),
+    # psycopg2 raises PoolError. Close the connection instead so it
+    # does not leak and does not mask the real result or error.
+    try:
+        pool.putconn(conn, key, close=close or bool(getattr(conn, "closed", False)))
+    except Exception:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
 @contextmanager
 def _connect():
     url = _db_url()
     if url:
-        global _pg_pool
-        import psycopg2
-        import psycopg2.pool
-        if _pg_pool is None:
-            _pg_pool = psycopg2.pool.ThreadedConnectionPool(1, 10, url)
-        conn = _pg_pool.getconn()
+        pool = _get_pg_pool(url)
+        # Unique key per checkout: psycopg2's default key is the thread
+        # id, so a nested _connect() on one thread would get the SAME
+            # connection and its putconn would leave the outer putconn unkeyed.
+        key = object()
+        conn = pool.getconn(key)
+        broken = False
         try:
             yield conn, "%s"
             conn.commit()
         except Exception:
-            conn.rollback()
+            try:
+                conn.rollback()
+            except Exception:
+                broken = True
             raise
         finally:
-            _pg_pool.putconn(conn)
+            _return_pg_conn(pool, conn, key, close=broken)
     else:
         with _lock:
             conn = sqlite3.connect(_sqlite_path())
