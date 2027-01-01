@@ -153,3 +153,14 @@ def test_one_bot_failure_isolated_and_loud(db, monkeypatch):
     assert results["chaos"]["status"] == "failed"
     assert results["stats"]["status"] == "sealed"
     assert any("BOT LEAGUE FAILURE chaos" in x for x in log)
+
+
+def test_score_finished_accepts_string_positions(monkeypatch):
+    # Regression: production df position is "GKP"/"DEF"/... (str), and
+    # league_runner crashed with int("GKP") before any bot could lock.
+    from types import SimpleNamespace
+    monkeypatch.setattr(league_runner, "PERSONAS", [])
+    out = SimpleNamespace(
+        df=_players().assign(position=["GKP", "DEF", "FWD"]))
+    assert league_runner.score_finished(
+        out, fetch=None, log=lambda m: None) == []
