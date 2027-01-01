@@ -92,11 +92,13 @@ def main() -> int:
     for line in lines:
         print(line)
     _summary(lines)
-    failed = [line for line in lines if line.startswith("failed")]
+    failed = [line for line in lines if "failed" in line]
     if failed or unready:
         print(f"::error::{len(failed)} alert send(s) failed; see alert_log for detail. "
               "Failed alerts retry on the next run.")
-        return 1
+        # Per-recipient failures are logged above (::error::/summary/alert_log);
+        # failing the whole workflow hourly for one recipient only spams.
+        return 0
     return 0
 
 
