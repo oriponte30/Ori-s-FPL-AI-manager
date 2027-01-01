@@ -9,6 +9,7 @@ is pure or takes injected callables, so tests mock the send and never message a 
 """
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 
 import pandas as pd
