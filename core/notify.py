@@ -22,9 +22,27 @@ class NotifyError(RuntimeError):
     """Delivery failed (provider error, bad settings). The message is safe to show."""
 
 
+def _env(name: str) -> str:
+    # Secrets pasted with stray whitespace/newlines must not break host lookup or auth.
+    return (os.environ.get(name) or "").strip()
+
+
+def _smtp_port() -> int:
+    raw = _env("SMTP_PORT")
+    if not raw:  # an empty secret must not crash int("") on every alert run
+        return 587
+    try:
+        port = int(raw)
+    except ValueError:
+        raise NotifyError("SMTP_PORT is not a valid port number. Check the email settings.") from None
+    if not 1 <= port <= 65535:
+        raise NotifyError("SMTP_PORT is not a valid port number. Check the email settings.")
+    return port
+
+
 def email_configured() -> bool:
-    return TEST_OUTBOX is not None or bool(os.environ.get("SMTP_HOST") and os.environ.get("SMTP_USER")
-                                           and os.environ.get("SMTP_PASSWORD"))
+    return TEST_OUTBOX is not None or bool(_env("SMTP_HOST") and _env("SMTP_USER")
+                                           and _env("SMTP_PASSWORD"))
 
 
 def sms_configured() -> bool:
@@ -54,13 +72,15 @@ def send_email(to: str, subject: str, body: str) -> None:
     if not email_configured():
         raise NotifyError("Email sending isn't set up on this site.")
     msg = EmailMessage()
-    msg["From"] = os.environ.get("SMTP_FROM") or os.environ["SMTP_USER"]
-    msg["To"], msg["Subject"] = to, subject
+    msg["From"] = _env("SMTP_FROM") or _env("SMTP_USER")
+    msg["To"], msg["Subject"] = (to or "").strip(), subject
     msg.set_content(body)
     try:
-        with smtplib.SMTP(os.environ["SMTP_HOST"], int(os.environ.get("SMTP_PORT", "587")), timeout=15) as s:
-            s.starttls()
-            s.login(os.environ["SMTP_USER"], os.environ["SMTP_PASSWORD"])
+        port = _smtp_port()
+        # Port 465 is implicit TLS (STARTTLS on it fails every time); 587 upgrades via STARTTLS.
+        with (smtplib.SMTP_SSL if port == 465 else smtplib.SMTP)(_env("SMTP_HOST"), port, timeout=15) as s:
+            s.starttls() if port != 465 else None
+            s.login(_env("SMTP_USER"), _env("SMTP_PASSWORD"))
             s.send_message(msg)
     except Exception as e:                                          # noqa: BLE001
         raise NotifyError("Couldn't send the email right now. Try again in a minute.") from e
