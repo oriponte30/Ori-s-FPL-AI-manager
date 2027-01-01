@@ -167,6 +167,26 @@ def _finish(store, user_id, gw, kind, status, detail=None, now=None) -> None:
         store.mark_alert(user_id, gw, kind)
 
 
+def _error_detail(exc: BaseException) -> str:
+    """Real failure reason for alert_log/workflow logs, with addresses masked.
+
+    NotifyError messages are user-safe and generic, so walk __cause__ to the
+    provider exception (SMTP auth/refused, Twilio, ...) that actually failed;
+    otherwise every failure looks identical and cannot be diagnosed.
+    """
+    parts, seen, cur = [], set(), exc
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        text = re.sub(r"[\w.+-]+@[\w-]+\.[\w.-]+", "<email>", str(cur))
+        text = re.sub(r"\+?\d[\d -]{7,}\d", "<phone>", text)
+        text = " ".join(text.split())[:300]
+        code = getattr(cur, "smtp_code", None) or getattr(cur, "code", None)
+        label = type(cur).__name__ + (f" {code}" if code else "")
+        parts.append(f"{label}: {text}" if text else label)
+        cur = cur.__cause__ or cur.__context__
+    return " <- ".join(parts)
+
+
 def _deliver(users, gw, kind, message_for, send, store, now, log) -> None:
     for user in users:
         if not _claim(store, user["id"], gw, kind, now):
@@ -174,8 +194,8 @@ def _deliver(users, gw, kind, message_for, send, store, now, log) -> None:
         try:
             send(user["to"], message_for(user, log))
         except Exception as exc:  # noqa: BLE001 - recorded in alert_log, retried next run
-            _finish(store, user["id"], gw, kind, "failed", detail=str(exc), now=now)
-            log.append(f"failed {kind} alert for user {user['id']}: {exc}")
+            _finish(store, user["id"], gw, kind, "failed", detail=_error_detail(exc)[:500], now=now)
+            log.append(f"::error::failed {kind} alert for user {user['id']}: {_error_detail(exc)}")
         else:
             _finish(store, user["id"], gw, kind, "sent", now=now)
             log.append(f"sent {kind} alert to user {user['id']}")
