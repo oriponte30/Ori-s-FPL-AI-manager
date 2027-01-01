@@ -92,7 +92,7 @@ def run_bot(persona, out, gw, deadline, live_df=None, now=None):
     league_store.reveal_due_proof_locks(now, bot_id=persona.id)
     result = None
     if live_df is not None and len(live_df):
-        pos_of = {int(i): int(r["position"])
+        pos_of = {int(i): str(r["position"])
                   for i, r in out.df.iterrows()}
         scored = scoring.score_week(rec, pos_of, live_df)
         if scored is not None:
@@ -124,7 +124,7 @@ def score_finished(out, fetch, log):
     """Score finished GWs for every bot with real FPL rules via
     scoring.score_week (autosubs, captain, chips, hits).
     Isolated per bot; failures are loud, never fatal."""
-    pos_of = {int(i): int(r["position"])
+    pos_of = {int(i): str(r["position"])
               for i, r in out.df.iterrows()}
     for persona in PERSONAS:
         try:
