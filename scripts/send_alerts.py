@@ -4,8 +4,9 @@
 
 Each user gets each alert once per gameweek (claim-before-send dedupe in alert_log),
 so running it as often as you like is safe. Phase 4: failures are visible —
-missing config, unready channels and failed sends exit non-zero and are written
-to the GitHub Actions step summary, instead of silently returning 0.
+missing config exits non-zero; per-recipient failed sends are logged loudly
+(::error:: + step summary + alert_log) and retry next run, without failing
+the whole workflow hourly for one bad recipient/channel.
 """
 import os
 import sys
@@ -91,11 +92,13 @@ def main() -> int:
     for line in lines:
         print(line)
     _summary(lines)
-    failed = [line for line in lines if line.startswith("failed")]
+    failed = [line for line in lines if "failed" in line]
     if failed or unready:
         print(f"::error::{len(failed)} alert send(s) failed; see alert_log for detail. "
               "Failed alerts retry on the next run.")
-        return 1
+        # Per-recipient failures are logged above (::error::/summary/alert_log);
+        # failing the whole workflow hourly for one recipient only spams.
+        return 0
     return 0
 
 
