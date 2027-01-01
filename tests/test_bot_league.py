@@ -163,4 +163,4 @@ def test_score_finished_accepts_string_positions(monkeypatch):
     out = SimpleNamespace(
         df=_players().assign(position=["GKP", "DEF", "FWD"]))
     assert league_runner.score_finished(
-        out, fetch=None, log=lambda m: None) == []
+        out, fetch=None, log=lambda m: None) is None
